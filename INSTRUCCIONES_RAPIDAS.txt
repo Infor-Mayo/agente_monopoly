@@ -1,0 +1,40 @@
+🎲 MONOPOLY GAME - INSTRUCCIONES RÁPIDAS
+==========================================
+
+🚀 CÓMO EJECUTAR EL JUEGO:
+1. Doble clic en "main.py" 
+   O abre una terminal y ejecuta: python main.py
+
+🎮 CÓMO JUGAR:
+1. Haz clic en "Configurar Jugadores"
+2. Ingresa el número de jugadores (2-6)
+3. Escribe los nombres de cada jugador
+4. ¡El juego comenzará automáticamente!
+
+🎯 CONTROLES DEL JUEGO:
+- "Lanzar Dados": Tira los dados y mueve tu ficha
+- "Terminar Turno": Pasa el turno al siguiente jugador
+- Ventanas emergentes te guiarán para comprar propiedades
+
+💰 MECÁNICAS IMPLEMENTADAS:
+✅ Movimiento con dados
+✅ Compra de propiedades
+✅ Pago de alquileres
+✅ Paso por la Salida (+$200)
+✅ Impuestos
+✅ Detección de bancarrota
+✅ Panel de información en tiempo real
+
+📁 CREAR EJECUTABLE:
+1. Ejecuta: python build_exe.py
+2. El ejecutable se creará en la carpeta "dist"
+3. Podrás ejecutar el juego sin Python instalado
+
+🔧 SOLUCIÓN DE PROBLEMAS:
+- Si no funciona: Instala Python 3.7 o superior
+- Para crear ejecutable: pip install pyinstaller
+- Ejecuta install.bat para instalación automática
+
+🎉 ¡DISFRUTA EL JUEGO!
+El Monopoly está listo para jugar con todas las mecánicas básicas.
+¡Compra propiedades, cobra alquileres y conviértete en el magnate inmobiliario!
