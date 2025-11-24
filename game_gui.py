@@ -340,9 +340,9 @@ class MonopolyGUI:
             color = PROPERTY_COLORS.get(
                 square_data.get("color", "white"), "#FFFFFF")
         elif square_type == "railroad":
-            color = "#000000"
+            color = "#D3D3D3"  # Gris claro para ferrocarriles
         elif square_type == "utility":
-            color = "#FFFFFF"
+            color = "#E0F2F1"  # Azul muy claro para servicios públicos
         elif square_type == "chance":
             color = "#FF6347"
         elif square_type == "community_chest":
@@ -361,7 +361,7 @@ class MonopolyGUI:
 
         # Agregar barra de color para propiedades
         if square_type == "street":
-            color_bar = 12
+            color_bar = 15  # Aumentado de 12 a 15 para mejor visibilidad
 
             if 1 <= position <= 9:  # Lado inferior - barra superior
                 self.board_canvas.create_rectangle(
@@ -388,7 +388,63 @@ class MonopolyGUI:
                     tags=f"colorbar_{position}"
                 )
 
-        elif square_type in ["railroad", "utility", "chance", "community_chest", "tax"]:
+        elif square_type == "railroad":
+            # Ferrocarriles con fondo gris y icono de tren
+            color_bar = 20
+            if 1 <= position <= 9:
+                self.board_canvas.create_rectangle(
+                    x, y, x + w, y + color_bar,
+                    fill="#2C3E50", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+            elif 11 <= position <= 19:
+                self.board_canvas.create_rectangle(
+                    x + w - color_bar, y, x + w, y + h,
+                    fill="#2C3E50", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+            elif 21 <= position <= 29:
+                self.board_canvas.create_rectangle(
+                    x, y + h - color_bar, x + w, y + h,
+                    fill="#2C3E50", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+            elif 31 <= position <= 39:
+                self.board_canvas.create_rectangle(
+                    x, y, x + color_bar, y + h,
+                    fill="#2C3E50", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+        
+        elif square_type == "utility":
+            # Servicios públicos con icono
+            color_bar = 20
+            if 1 <= position <= 9:
+                self.board_canvas.create_rectangle(
+                    x, y, x + w, y + color_bar,
+                    fill="#00838F", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+            elif 11 <= position <= 19:
+                self.board_canvas.create_rectangle(
+                    x + w - color_bar, y, x + w, y + h,
+                    fill="#00838F", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+            elif 21 <= position <= 29:
+                self.board_canvas.create_rectangle(
+                    x, y + h - color_bar, x + w, y + h,
+                    fill="#00838F", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+            elif 31 <= position <= 39:
+                self.board_canvas.create_rectangle(
+                    x, y, x + color_bar, y + h,
+                    fill="#00838F", outline="black", width=1,
+                    tags=f"colorbar_{position}"
+                )
+
+        elif square_type in ["chance", "community_chest", "tax"]:
             # Llenar toda la casilla con color
             self.board_canvas.create_rectangle(
                 x, y, x + w, y + h,
@@ -411,7 +467,17 @@ class MonopolyGUI:
 
         # Ajustar posición del texto si hay barra de color
         if square_type == "street":
-            color_bar = 12
+            color_bar = 15
+            if 1 <= position <= 9:
+                text_y = y + color_bar + (h - color_bar) / 2
+            elif 11 <= position <= 19:
+                text_x = x + (w - color_bar) / 2
+            elif 21 <= position <= 29:
+                text_y = y + (h - color_bar) / 2
+            elif 31 <= position <= 39:
+                text_x = x + color_bar + (w - color_bar) / 2
+        elif square_type in ["railroad", "utility"]:
+            color_bar = 20
             if 1 <= position <= 9:
                 text_y = y + color_bar + (h - color_bar) / 2
             elif 11 <= position <= 19:
@@ -421,8 +487,8 @@ class MonopolyGUI:
             elif 31 <= position <= 39:
                 text_x = x + color_bar + (w - color_bar) / 2
 
-        # Tamaño de fuente
-        font_size = min(7, max(5, int(min(w, h) / 15)))
+        # Tamaño de fuente (mejorado para mejor legibilidad)
+        font_size = min(9, max(6, int(min(w, h) / 12)))
 
         # Rotar texto según posición
         if 1 <= position <= 9:
