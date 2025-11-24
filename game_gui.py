@@ -20,12 +20,13 @@ class MonopolyGUI:
     def __init__(self):
         self.root = ctk.CTk()
         self.root.title("Monopoly - Juego de Mesa")
-        self.root.geometry("1200x800")
+        self.root.geometry("1400x900")  # Aumentado de 1200x800 a 1400x900
         self.root.configure(fg_color="#2E8B57")
-
+            
         self.game = MonopolyGame()
-        self.board_size = 600
+        self.board_size = 750  # Aumentado de 600 a 750
         self.last_dice_roll = (0, 0)
+        self.animate_dice = True  # Opción para activar/desactivar animación de dados
         self.setup_ui()
 
     def setup_ui(self):
@@ -182,23 +183,23 @@ class MonopolyGUI:
     def draw_board(self):
         """Dibuja el tablero del Monopoly"""
         self.board_canvas.delete("all")
-
+                
         # ✅ PRINCIPIO: Definir dimensiones exactas del tablero
-        # Tablero total: 600x600 con margen de 10px
-        CANVAS_SIZE = 600
+        # Tablero total: 750x750 con margen de 10px
+        CANVAS_SIZE = self.board_size
         MARGIN = 10
-        BOARD_SIZE = CANVAS_SIZE - (2 * MARGIN)  # 580px disponibles
-
+        BOARD_SIZE = CANVAS_SIZE - (2 * MARGIN)  # 730px disponibles
+                
         # ✅ PRINCIPIO: Dividir el tablero en proporciones exactas
         # Esquinas: 15% del tablero cada una
         # Lados: 85% dividido entre 9 casillas
         CORNER_PERCENT = 0.15
-        CORNER_SIZE = int(BOARD_SIZE * CORNER_PERCENT)  # 87px
-
+        CORNER_SIZE = int(BOARD_SIZE * CORNER_PERCENT)  # 109px
+                
         # Espacio restante para las 9 casillas de cada lado
-        SIDE_SPACE = BOARD_SIZE - (2 * CORNER_SIZE)  # 406px
-        PROPERTY_WIDTH = SIDE_SPACE / 9  # 45.11px exacto por casilla
-
+        SIDE_SPACE = BOARD_SIZE - (2 * CORNER_SIZE)  # 512px
+        PROPERTY_WIDTH = SIDE_SPACE / 9  # 56.89px exacto por casilla
+                
         # Guardar para uso en otros métodos
         self.board_params = {
             'canvas_size': CANVAS_SIZE,
@@ -447,6 +448,32 @@ class MonopolyGUI:
                 font=("Arial", 6), fill="black", angle=price_angle,
                 tags=f"price_{position}"
             )
+        
+        # Agregar indicador de propietario si la propiedad tiene dueño
+        if square_type in ["street", "railroad", "utility"]:
+            property_obj = self.game.get_property_at_position(position)
+            if property_obj and property_obj.owner:
+                # Dibujar círculo pequeño con el color del propietario
+                owner_color = property_obj.owner.color
+                circle_size = 8
+                
+                if 1 <= position <= 9:
+                    cx, cy = x + w / 2, y + h - 20
+                elif 11 <= position <= 19:
+                    cx, cy = x + w - 20, y + h / 2
+                elif 21 <= position <= 29:
+                    cx, cy = x + w / 2, y + 20
+                elif 31 <= position <= 39:
+                    cx, cy = x + 20, y + h / 2
+                else:
+                    cx, cy = x + w / 2, y + h / 2
+                
+                self.board_canvas.create_oval(
+                    cx - circle_size, cy - circle_size,
+                    cx + circle_size, cy + circle_size,
+                    fill=owner_color, outline="white", width=2,
+                    tags=f"owner_{position}"
+                )
 
     def format_property_name(self, name, width, height):
         """Formatea el nombre de la propiedad para que quepa en la casilla"""
@@ -510,33 +537,151 @@ class MonopolyGUI:
         return name.upper()
 
     def setup_players(self):
-        """Configura los jugadores del juego"""
-        num_players = simpledialog.askinteger("Jugadores", "¿Cuántos jugadores? (2-6)",
-                                              minvalue=2, maxvalue=6)
-        if not num_players:
-            return
-
+        """Configura los jugadores del juego con interfaz mejorada"""
+        # Crear ventana de diálogo personalizada
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("⚽ Configuración de Jugadores")
+        dialog.geometry("600x500")
+        dialog.configure(fg_color="#2E8B57")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        # Título
+        title_label = ctk.CTkLabel(
+            dialog,
+            text="🎲 Configuración de Jugadores - Monopoly",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            text_color="white"
+        )
+        title_label.pack(pady=20)
+        
+        # Frame para número de jugadores
+        num_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+        num_frame.pack(pady=10, padx=30, fill="x")
+        
+        ctk.CTkLabel(
+            num_frame,
+            text="Número de jugadores (2-6):",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white"
+        ).pack(side="left", padx=20, pady=10)
+        
+        num_players_var = tk.IntVar(value=2)
+        num_spinbox = ctk.CTkOptionMenu(
+            num_frame,
+            values=["2", "3", "4", "5", "6"],
+            variable=num_players_var,
+            fg_color="#4CAF50",
+            button_color="#45a049",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=100
+        )
+        num_spinbox.pack(side="right", padx=20, pady=10)
+        
+        # Frame para nombres de jugadores
+        names_frame = ctk.CTkScrollableFrame(
+            dialog,
+            fg_color="#3a9f6e",
+            height=250
+        )
+        names_frame.pack(pady=10, padx=30, fill="both", expand=True)
+        
+        player_entries = []
         colors = ["red", "blue", "green", "yellow", "purple", "orange"]
-        self.game.players = []
-
-        for i in range(num_players):
-            name = simpledialog.askstring(
-                "Jugador", f"Nombre del jugador {i+1}:")
-            if not name:
-                name = f"Jugador {i+1}"
-
-            player = Player(name=name, color=colors[i])
-            self.game.players.append(player)
-
-        self.game.game_started = True
-        self.update_players_display()
-        self.update_turn_display()
-
-        # Habilitar controles
-        self.roll_button.configure(state="normal")
-        self.setup_button.configure(state="disabled")
-        self.build_button.configure(state="normal")
-        self.mortgage_button.configure(state="normal")
+        color_names = ["Rojo 🔴", "Azul 🔵", "Verde 🟢", "Amarillo 🟡", "Púrpura 🟣", "Naranja 🟠"]
+        
+        for i in range(6):
+            player_frame = ctk.CTkFrame(names_frame, fg_color="#2d7a56")
+            player_frame.pack(pady=5, padx=10, fill="x")
+            
+            color_label = ctk.CTkLabel(
+                player_frame,
+                text=color_names[i],
+                font=ctk.CTkFont(size=12, weight="bold"),
+                text_color="white",
+                width=120
+            )
+            color_label.pack(side="left", padx=10, pady=8)
+            
+            entry = ctk.CTkEntry(
+                player_frame,
+                placeholder_text=f"Jugador {i+1}",
+                font=ctk.CTkFont(size=12),
+                width=300
+            )
+            entry.pack(side="right", padx=10, pady=8)
+            player_entries.append(entry)
+        
+        # Checkbox para animación de dados
+        anim_var = tk.BooleanVar(value=self.animate_dice)
+        anim_check = ctk.CTkCheckBox(
+            dialog,
+            text="🎲 Activar animación de dados",
+            variable=anim_var,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="white",
+            fg_color="#4CAF50",
+            hover_color="#45a049"
+        )
+        anim_check.pack(pady=10)
+        
+        # Frame para botones
+        button_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
+        button_frame.pack(pady=15)
+        
+        def on_start():
+            num = int(num_players_var.get())
+            self.game.players = []
+            
+            for i in range(num):
+                name = player_entries[i].get().strip()
+                if not name:
+                    name = f"Jugador {i+1}"
+                
+                player = Player(name=name, color=colors[i])
+                self.game.players.append(player)
+            
+            self.animate_dice = anim_var.get()
+            self.game.game_started = True
+            self.update_players_display()
+            self.update_turn_display()
+            
+            # Habilitar controles
+            self.roll_button.configure(state="normal")
+            self.setup_button.configure(state="disabled")
+            self.build_button.configure(state="normal")
+            self.mortgage_button.configure(state="normal")
+            
+            dialog.destroy()
+        
+        def on_cancel():
+            dialog.destroy()
+        
+        start_button = ctk.CTkButton(
+            button_frame,
+            text="▶️ Iniciar Juego",
+            command=on_start,
+            fg_color="#4CAF50",
+            hover_color="#45a049",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=150,
+            height=40
+        )
+        start_button.pack(side="left", padx=10)
+        
+        cancel_button = ctk.CTkButton(
+            button_frame,
+            text="❌ Cancelar",
+            command=on_cancel,
+            fg_color="#F44336",
+            hover_color="#d32f2f",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=150,
+            height=40
+        )
+        cancel_button.pack(side="right", padx=10)
+        
+        dialog.wait_window()
 
     def update_players_display(self):
         """Actualiza la visualización de los jugadores"""
@@ -636,55 +781,108 @@ class MonopolyGUI:
     def roll_dice(self):
         """Lanza los dados y mueve al jugador"""
         current_player = self.game.players[self.game.current_player_index]
-
-        dice1 = random.randint(1, 6)
-        dice2 = random.randint(1, 6)
+        
+        # Deshabilitar botones durante la animación
+        self.roll_button.configure(state="disabled")
+        
+        if self.animate_dice:
+            # Animación de dados
+            self.animate_dice_roll(current_player)
+        else:
+            # Sin animación, movimiento directo
+            dice1 = random.randint(1, 6)
+            dice2 = random.randint(1, 6)
+            self.process_dice_result(current_player, dice1, dice2)
+    
+    def animate_dice_roll(self, player):
+        """Anima el lanzamiento de dados"""
+        animation_steps = 15
+        current_step = [0]
+        
+        def animate_step():
+            if current_step[0] < animation_steps:
+                # Generar números aleatorios para la animación
+                d1 = random.randint(1, 6)
+                d2 = random.randint(1, 6)
+                self.dice_label.configure(text=f"🎲 Dados: {d1} + {d2} = {d1 + d2}")
+                current_step[0] += 1
+                self.root.after(50, animate_step)
+            else:
+                # Resultado final
+                dice1 = random.randint(1, 6)
+                dice2 = random.randint(1, 6)
+                self.process_dice_result(player, dice1, dice2)
+        
+        animate_step()
+    
+    def process_dice_result(self, current_player, dice1, dice2):
+        """Procesa el resultado de los dados y mueve al jugador"""
         total = dice1 + dice2
         self.last_dice_roll = (dice1, dice2)
-
+        
         is_doubles = dice1 == dice2
-        self.dice_label.configure(
-            text=f"Dados: {dice1} + {dice2} = {total}" + (" (DOBLES!)" if is_doubles else ""))
-
+        self.dice_label.configure(text=f"🎲 Dados: {dice1} + {dice2} = {total}" + (" (¡DOBLES!)" if is_doubles else ""))
+        
         # Verificar si está en la cárcel
         if current_player.in_jail:
             self.handle_jail_turn(current_player, dice1, dice2)
             return
-
-        # Mover jugador
+        
+        # Mover jugador progresivamente
         old_position = current_player.position
-        current_player.position = (current_player.position + total) % 40
-
+        new_position = (current_player.position + total) % 40
+        
+        # Movimiento progresivo casilla por casilla
+        self.move_player_animated(current_player, old_position, new_position, total)
+    
+    def move_player_animated(self, player, old_pos, new_pos, steps):
+        """Mueve al jugador de forma animada casilla por casilla"""
+        current_step = [0]
+        current_position = [old_pos]
+        
+        def move_step():
+            if current_step[0] < steps:
+                current_position[0] = (current_position[0] + 1) % 40
+                player.position = current_position[0]
+                self.draw_players_on_board()
+                current_step[0] += 1
+                self.root.after(200, move_step)  # 200ms por casilla
+            else:
+                # Movimiento completado
+                self.finish_player_movement(player, old_pos, new_pos)
+        
+        move_step()
+    
+    def finish_player_movement(self, player, old_pos, new_pos):
+        """Finaliza el movimiento del jugador y procesa la casilla"""
         # Verificar si pasó por la Salida
-        if current_player.position < old_position:
-            current_player.money += 200
+        if new_pos < old_pos or (old_pos < 40 and new_pos >= 0 and player.position < old_pos):
+            player.money += 200
             messagebox.showinfo(
-                "¡Salida!", f"{current_player.name} pasó por la Salida y recibió $200")
-
+                "¡Salida!", f"{player.name} pasó por la Salida y recibió $200")
+        
         # Verificar si cayó en "Ir a la Cárcel"
-        if current_player.position == 30:
-            self.game.send_to_jail(current_player)
+        if player.position == 30:
+            self.game.send_to_jail(player)
             messagebox.showwarning(
-                "¡A la Cárcel!", f"{current_player.name} fue enviado a la cárcel")
+                "¡A la Cárcel!", f"{player.name} fue enviado a la cárcel")
             self.update_players_display()
             self.draw_players_on_board()
             self.update_turn_display()
             self.end_turn_button.configure(state="normal")
-            self.roll_button.configure(state="disabled")
             return
-
+        
         # Procesar la casilla donde cayó
-        self.process_landing(current_player, total)
-
+        self.process_landing(player, self.last_dice_roll[0] + self.last_dice_roll[1])
+        
         self.update_players_display()
         self.draw_players_on_board()
-
+        
         # Verificar victoria
         self.check_victory()
-
+        
         # Habilitar botón de terminar turno
         self.end_turn_button.configure(state="normal")
-        self.roll_button.configure(state="disabled")
 
     def process_landing(self, player: Player, dice_roll: int):
         """Procesa las acciones cuando un jugador cae en una casilla"""
