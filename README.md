@@ -1,6 +1,15 @@
 # 🎲 Monopoly Game - Aplicación de Escritorio
 
-¡Bienvenido al juego clásico Monopoly recreado como una aplicación de escritorio para Windows!
+[![Python](https://img.shields.io/badge/Python-3.7+-blue.svg)](https://python.org)
+[![Tkinter](https://img.shields.io/badge/GUI-Tkinter-green.svg)](https://docs.python.org/3/library/tkinter.html)
+[![License](https://img.shields.io/badge/License-Educational-yellow.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
+
+¡Bienvenido al juego clásico **Monopoly** recreado como una aplicación de escritorio nativa para Windows!
+
+## 📸 Capturas de Pantalla
+
+*Próximamente: Capturas de pantalla del juego en acción*
 
 ## 🎮 Características
 
@@ -105,6 +114,38 @@ Monopoly es una marca registrada de Hasbro.
 ## 🎉 ¡Disfruta el juego!
 
 ¡Que tengas suerte comprando propiedades y construyendo tu imperio inmobiliario!
+
+## 🤝 Contribuciones
+
+¡Las contribuciones son bienvenidas! Si quieres mejorar el juego:
+
+1. Fork el repositorio
+2. Crea una rama para tu feature (`git checkout -b feature/AmazingFeature`)
+3. Commit tus cambios (`git commit -m 'Add some AmazingFeature'`)
+4. Push a la rama (`git push origin feature/AmazingFeature`)
+5. Abre un Pull Request
+
+## 📝 Roadmap
+
+- [ ] Sistema completo de construcción de casas y hoteles
+- [ ] Implementación completa de todas las cartas
+- [ ] Sistema de hipotecas
+- [ ] Sonidos y efectos visuales
+- [ ] Guardado y carga de partidas
+- [ ] Modo multijugador en red
+- [ ] Temas personalizables
+- [ ] Soporte para otros idiomas
+
+## 📄 Licencia
+
+Este proyecto es una recreación educativa del juego Monopoly. 
+**Monopoly** es una marca registrada de **Hasbro**.
+
+Este proyecto se distribuye bajo una licencia educativa. Ver `LICENSE` para más información.
+
+## 👨‍💻 Autor
+
+Creado por **Infor-Mayo** - [GitHub](https://github.com/Infor-Mayo)
 
 ---
 *Creado con ❤️ usando Python y Tkinter*

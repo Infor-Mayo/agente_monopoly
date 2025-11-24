@@ -1,13 +1,12 @@
 # Dependencias para el juego Monopoly
-# La mayoría de estas librerías vienen incluidas con Python
 
-# Tkinter viene incluido con Python en Windows
-# No se requieren dependencias externas adicionales para la funcionalidad básica
+# Interfaz gráfica moderna
+customtkinter>=5.2.0
 
 # Dependencias opcionales para funcionalidades avanzadas:
 # pygame==2.5.2  # Para sonidos y efectos (opcional)
 # Pillow==10.0.1  # Para manejo de imágenes (opcional)
 # pyinstaller==6.0.0  # Para crear ejecutable (opcional)
 
-# Nota: Este juego está diseñado para funcionar solo con las librerías estándar de Python
-# No requiere instalación de paquetes adicionales para la funcionalidad básica
+# Nota: CustomTkinter proporciona una interfaz moderna y atractiva
+# Todas las demás librerías (dataclasses, enum) vienen incluidas con Python 3.7+

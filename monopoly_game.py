@@ -13,15 +13,18 @@ from dataclasses import dataclass, field
 from enum import Enum
 from game_data import BOARD_PROPERTIES, CHANCE_CARDS, COMMUNITY_CHEST_CARDS, GAME_CONFIG
 
+
 class PropertyType(Enum):
     STREET = "street"
     RAILROAD = "railroad"
     UTILITY = "utility"
     SPECIAL = "special"
 
+
 class CardType(Enum):
     CHANCE = "chance"
     COMMUNITY_CHEST = "community_chest"
+
 
 @dataclass
 class Property:
@@ -36,6 +39,7 @@ class Property:
     houses: int = 0
     mortgaged: bool = False
 
+
 @dataclass
 class Player:
     name: str
@@ -48,6 +52,7 @@ class Player:
     get_out_of_jail_cards: int = 0
     bankrupt: bool = False
 
+
 class MonopolyGame:
     def __init__(self):
         self.players: List[Player] = []
@@ -56,11 +61,13 @@ class MonopolyGame:
         self.chance_cards = self.initialize_chance_cards()
         self.community_chest_cards = self.initialize_community_chest_cards()
         self.game_started = False
-        
+        random.shuffle(self.chance_cards)
+        random.shuffle(self.community_chest_cards)
+
     def initialize_properties(self) -> Dict[int, Property]:
         """Inicializa todas las propiedades del tablero"""
         properties = {}
-        
+
         for position, prop_data in BOARD_PROPERTIES.items():
             if prop_data["type"] in ["street", "railroad", "utility"]:
                 properties[position] = Property(
@@ -68,79 +75,79 @@ class MonopolyGame:
                     price=prop_data["price"],
                     rent=prop_data.get("rent", [0]),
                     house_cost=prop_data.get("house_cost", 0),
-                    property_type=PropertyType.STREET if prop_data["type"] == "street" else 
-                                 PropertyType.RAILROAD if prop_data["type"] == "railroad" else PropertyType.UTILITY,
+                    property_type=PropertyType.STREET if prop_data["type"] == "street" else
+                    PropertyType.RAILROAD if prop_data["type"] == "railroad" else PropertyType.UTILITY,
                     color_group=prop_data.get("color", "none"),
                     position=position
                 )
-        
+
         return properties
-    
+
     def initialize_chance_cards(self) -> List[Dict]:
         """Inicializa las cartas de Suerte"""
         return CHANCE_CARDS.copy()
-    
+
     def initialize_community_chest_cards(self) -> List[Dict]:
         """Inicializa las cartas de Caja de Comunidad"""
         return COMMUNITY_CHEST_CARDS.copy()
-    
+
     def can_buy_property(self, player: Player, position: int) -> bool:
         """Verifica si un jugador puede comprar una propiedad"""
         if position not in self.properties:
             return False
-        
+
         property_obj = self.properties[position]
-        return (property_obj.owner is None and 
+        return (property_obj.owner is None and
                 player.money >= property_obj.price and
                 not property_obj.mortgaged)
-    
+
     def buy_property(self, player: Player, position: int) -> bool:
         """Compra una propiedad para un jugador"""
         if not self.can_buy_property(player, position):
             return False
-        
+
         property_obj = self.properties[position]
         player.money -= property_obj.price
         property_obj.owner = player
         player.properties.append(property_obj)
         return True
-    
+
     def calculate_rent(self, property_obj: Property) -> int:
         """Calcula el alquiler de una propiedad"""
         if property_obj.mortgaged or property_obj.owner is None:
             return 0
-        
+
         if property_obj.property_type == PropertyType.STREET:
             # Alquiler base más casas/hoteles
             rent_index = min(property_obj.houses, len(property_obj.rent) - 1)
             return property_obj.rent[rent_index]
-        
+
         elif property_obj.property_type == PropertyType.RAILROAD:
             # Contar ferrocarriles del dueño
-            railroads_owned = sum(1 for prop in property_obj.owner.properties 
-                                if prop.property_type == PropertyType.RAILROAD)
+            railroads_owned = sum(1 for prop in property_obj.owner.properties
+                                  if prop.property_type == PropertyType.RAILROAD)
             return property_obj.rent[min(railroads_owned - 1, len(property_obj.rent) - 1)]
-        
+
         elif property_obj.property_type == PropertyType.UTILITY:
             # Para servicios públicos, se necesita el valor de los dados
-            utilities_owned = sum(1 for prop in property_obj.owner.properties 
-                                if prop.property_type == PropertyType.UTILITY)
+            utilities_owned = sum(1 for prop in property_obj.owner.properties
+                                  if prop.property_type == PropertyType.UTILITY)
             multiplier = 4 if utilities_owned == 1 else 10
             return multiplier  # Se multiplicará por el valor de los dados
-        
+
         return 0
-    
+
     def pay_rent(self, player: Player, property_obj: Property, dice_roll: int = 0) -> bool:
         """Paga el alquiler de una propiedad"""
         if property_obj.owner == player or property_obj.owner is None:
             return True
-        
+
         rent = self.calculate_rent(property_obj)
-        
+
         # Para servicios públicos, multiplicar por dados
         if property_obj.property_type == PropertyType.UTILITY:
             rent *= dice_roll
-        
+
         if player.money >= rent:
             player.money -= rent
             property_obj.owner.money += rent
@@ -148,24 +155,258 @@ class MonopolyGame:
         else:
             # El jugador no puede pagar (bancarrota)
             return False
-    
+
     def get_property_at_position(self, position: int) -> Optional[Property]:
         """Obtiene la propiedad en una posición específica"""
         return self.properties.get(position)
-    
+
     def owns_color_group(self, player: Player, color_group: str) -> bool:
         """Verifica si un jugador posee todo un grupo de color"""
         if color_group == "none":
             return False
-        
+
         # Contar propiedades del grupo de color
-        total_in_group = sum(1 for prop in self.properties.values() 
-                           if prop.color_group == color_group)
-        
-        owned_in_group = sum(1 for prop in player.properties 
-                           if prop.color_group == color_group)
-        
+        total_in_group = sum(1 for prop in self.properties.values()
+                             if prop.color_group == color_group)
+
+        owned_in_group = sum(1 for prop in player.properties
+                             if prop.color_group == color_group)
+
         return total_in_group == owned_in_group
+
+    def draw_chance_card(self, player: Player) -> Dict:
+        """Saca una carta de Suerte y la procesa"""
+        if not self.chance_cards:
+            self.chance_cards = self.initialize_chance_cards()
+            random.shuffle(self.chance_cards)
+
+        card = self.chance_cards.pop(0)
+        self.chance_cards.append(card)  # Devolver al final del mazo
+        return card
+
+    def draw_community_chest_card(self, player: Player) -> Dict:
+        """Saca una carta de Caja de Comunidad y la procesa"""
+        if not self.community_chest_cards:
+            self.community_chest_cards = self.initialize_community_chest_cards()
+            random.shuffle(self.community_chest_cards)
+
+        card = self.community_chest_cards.pop(0)
+        self.community_chest_cards.append(card)  # Devolver al final del mazo
+        return card
+
+    def process_card_action(self, player: Player, card: Dict) -> str:
+        """Procesa la acción de una carta y retorna un mensaje"""
+        action = card.get("action")
+        message = card["text"]
+
+        if action == "money":
+            amount = card["amount"]
+            player.money += amount
+            if amount > 0:
+                message += f"\n\n¡Recibiste ${amount}!"
+            else:
+                message += f"\n\nPagaste ${abs(amount)}"
+
+        elif action == "move_to":
+            old_position = player.position
+            player.position = card["position"]
+            # Si pasó por la salida
+            if player.position < old_position or player.position == 0:
+                player.money += 200
+                message += "\n\nPasaste por la Salida: +$200"
+
+        elif action == "move_relative":
+            player.position = (player.position + card["spaces"]) % 40
+
+        elif action == "go_to_jail":
+            player.in_jail = True
+            player.jail_turns = 0
+            player.position = 10
+            message += "\n\n¡Vas a la cárcel!"
+
+        elif action == "jail_free":
+            player.get_out_of_jail_cards += 1
+            message += "\n\nGuarda esta carta para salir de la cárcel."
+
+        elif action == "pay_repairs":
+            houses = sum(
+                prop.houses for prop in player.properties if prop.houses < 5)
+            hotels = sum(1 for prop in player.properties if prop.houses == 5)
+            cost = houses * card["house_cost"] + hotels * card["hotel_cost"]
+            player.money -= cost
+            message += f"\n\nPagaste ${cost} en reparaciones"
+
+        elif action == "pay_all_players":
+            amount = card["amount"]
+            for other_player in self.players:
+                if other_player != player and not other_player.bankrupt:
+                    player.money -= amount
+                    other_player.money += amount
+            message += f"\n\nPagaste ${amount} a cada jugador"
+
+        elif action == "collect_from_all":
+            amount = card["amount"]
+            for other_player in self.players:
+                if other_player != player and not other_player.bankrupt:
+                    other_player.money -= amount
+                    player.money += amount
+            message += f"\n\nCobraste ${amount} de cada jugador"
+
+        elif action == "move_to_nearest":
+            message += "\n\nMuévete al más cercano"
+
+        return message
+
+    def send_to_jail(self, player: Player):
+        """Envía al jugador a la cárcel"""
+        player.in_jail = True
+        player.jail_turns = 0
+        player.position = 10
+
+    def try_leave_jail(self, player: Player, dice1: int, dice2: int, pay_fine: bool = False) -> tuple:
+        """Intenta salir de la cárcel. Retorna (success, message)"""
+        if not player.in_jail:
+            return (True, "")
+
+        # Opción 1: Pagar multa
+        if pay_fine:
+            if player.money >= 50:
+                player.money -= 50
+                player.in_jail = False
+                player.jail_turns = 0
+                return (True, "Pagaste $50 y saliste de la cárcel")
+            else:
+                return (False, "No tienes suficiente dinero para pagar la multa")
+
+        # Opción 2: Usar carta de salir de la cárcel
+        if player.get_out_of_jail_cards > 0:
+            player.get_out_of_jail_cards -= 1
+            player.in_jail = False
+            player.jail_turns = 0
+            return (True, "Usaste tu carta para salir de la cárcel")
+
+        # Opción 3: Sacar dobles
+        if dice1 == dice2:
+            player.in_jail = False
+            player.jail_turns = 0
+            return (True, "¡Sacaste dobles! Sales de la cárcel")
+
+        # No salió
+        player.jail_turns += 1
+
+        # Después de 3 turnos, debe pagar
+        if player.jail_turns >= 3:
+            if player.money >= 50:
+                player.money -= 50
+                player.in_jail = False
+                player.jail_turns = 0
+                return (True, "3 turnos en la cárcel. Pagaste $50 y saliste")
+            else:
+                player.bankrupt = True
+                return (False, "No puedes pagar la multa de la cárcel. ¡Bancarrota!")
+
+        return (False, f"No sacaste dobles. Llevas {player.jail_turns} turno(s) en la cárcel")
+
+    def can_build_house(self, player: Player, property_obj: Property) -> bool:
+        """Verifica si se puede construir una casa en una propiedad"""
+        if property_obj.property_type != PropertyType.STREET:
+            return False
+
+        if property_obj.owner != player:
+            return False
+
+        if property_obj.mortgaged:
+            return False
+
+        if property_obj.houses >= 5:  # 5 = hotel
+            return False
+
+        # Debe tener el monopolio
+        if not self.owns_color_group(player, property_obj.color_group):
+            return False
+
+        # Debe construir uniformemente
+        group_properties = [
+            p for p in player.properties if p.color_group == property_obj.color_group]
+        min_houses = min(p.houses for p in group_properties)
+
+        if property_obj.houses > min_houses:
+            return False
+
+        # Verificar dinero
+        if player.money < property_obj.house_cost:
+            return False
+
+        return True
+
+    def build_house(self, player: Player, property_obj: Property) -> bool:
+        """Construye una casa/hotel en una propiedad"""
+        if not self.can_build_house(player, property_obj):
+            return False
+
+        player.money -= property_obj.house_cost
+        property_obj.houses += 1
+        return True
+
+    def can_sell_house(self, player: Player, property_obj: Property) -> bool:
+        """Verifica si se puede vender una casa"""
+        if property_obj.owner != player:
+            return False
+
+        if property_obj.houses == 0:
+            return False
+
+        # Debe vender uniformemente
+        group_properties = [
+            p for p in player.properties if p.color_group == property_obj.color_group]
+        max_houses = max(p.houses for p in group_properties)
+
+        if property_obj.houses < max_houses:
+            return False
+
+        return True
+
+    def sell_house(self, player: Player, property_obj: Property) -> bool:
+        """Vende una casa/hotel de una propiedad"""
+        if not self.can_sell_house(player, property_obj):
+            return False
+
+        player.money += property_obj.house_cost // 2  # Se vende a mitad de precio
+        property_obj.houses -= 1
+        return True
+
+    def mortgage_property(self, player: Player, property_obj: Property) -> bool:
+        """Hipoteca una propiedad"""
+        if property_obj.owner != player:
+            return False
+
+        if property_obj.mortgaged:
+            return False
+
+        if property_obj.houses > 0:
+            return False  # No se puede hipotecar con casas
+
+        property_obj.mortgaged = True
+        player.money += property_obj.price // 2
+        return True
+
+    def unmortgage_property(self, player: Player, property_obj: Property) -> bool:
+        """Quita la hipoteca de una propiedad"""
+        if property_obj.owner != player:
+            return False
+
+        if not property_obj.mortgaged:
+            return False
+
+        unmortgage_cost = int(property_obj.price * 0.55)  # 50% + 10% interés
+
+        if player.money < unmortgage_cost:
+            return False
+
+        property_obj.mortgaged = False
+        player.money -= unmortgage_cost
+        return True
+
 
 if __name__ == "__main__":
     # Inicializar el juego
