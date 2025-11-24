@@ -20,13 +20,14 @@ class MonopolyGUI:
     def __init__(self):
         self.root = ctk.CTk()
         self.root.title("Monopoly - Juego de Mesa")
-        self.root.geometry("1400x900")  # Aumentado de 1200x800 a 1400x900
+        self.root.geometry("1400x900")
         self.root.configure(fg_color="#2E8B57")
-            
+
         self.game = MonopolyGame()
-        self.board_size = 750  # Aumentado de 600 a 750
+        self.board_size = 850  # Tablero más grande: 850x850
         self.last_dice_roll = (0, 0)
         self.animate_dice = True  # Opción para activar/desactivar animación de dados
+        self.animation_speed = 200  # Velocidad de movimiento (ms por casilla)
         self.setup_ui()
 
     def setup_ui(self):
@@ -157,6 +158,29 @@ class MonopolyGUI:
         )
         self.mortgage_button.pack(pady=5, padx=10, fill=tk.X)
 
+        # Botón para intercambiar propiedades
+        self.trade_button = ctk.CTkButton(
+            control_frame,
+            text="🔄 Intercambiar Propiedades",
+            command=self.trade_dialog,
+            fg_color="#FF9800",
+            hover_color="#e68900",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            state="disabled"
+        )
+        self.trade_button.pack(pady=5, padx=10, fill=tk.X)
+
+        # Botón de Opciones/Ajustes
+        self.options_button = ctk.CTkButton(
+            control_frame,
+            text="⚙️ Opciones",
+            command=self.show_options,
+            fg_color="#9E9E9E",
+            hover_color="#757575",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.options_button.pack(pady=5, padx=10, fill=tk.X)
+
     def setup_players_panel(self, parent):
         """Configura el panel de información de jugadores"""
         self.players_frame = tk.LabelFrame(
@@ -183,23 +207,23 @@ class MonopolyGUI:
     def draw_board(self):
         """Dibuja el tablero del Monopoly"""
         self.board_canvas.delete("all")
-                
+
         # ✅ PRINCIPIO: Definir dimensiones exactas del tablero
         # Tablero total: 750x750 con margen de 10px
         CANVAS_SIZE = self.board_size
         MARGIN = 10
         BOARD_SIZE = CANVAS_SIZE - (2 * MARGIN)  # 730px disponibles
-                
+
         # ✅ PRINCIPIO: Dividir el tablero en proporciones exactas
         # Esquinas: 15% del tablero cada una
         # Lados: 85% dividido entre 9 casillas
         CORNER_PERCENT = 0.15
         CORNER_SIZE = int(BOARD_SIZE * CORNER_PERCENT)  # 109px
-                
+
         # Espacio restante para las 9 casillas de cada lado
         SIDE_SPACE = BOARD_SIZE - (2 * CORNER_SIZE)  # 512px
         PROPERTY_WIDTH = SIDE_SPACE / 9  # 56.89px exacto por casilla
-                
+
         # Guardar para uso en otros métodos
         self.board_params = {
             'canvas_size': CANVAS_SIZE,
@@ -448,7 +472,7 @@ class MonopolyGUI:
                 font=("Arial", 6), fill="black", angle=price_angle,
                 tags=f"price_{position}"
             )
-        
+
         # Agregar indicador de propietario si la propiedad tiene dueño
         if square_type in ["street", "railroad", "utility"]:
             property_obj = self.game.get_property_at_position(position)
@@ -456,7 +480,7 @@ class MonopolyGUI:
                 # Dibujar círculo pequeño con el color del propietario
                 owner_color = property_obj.owner.color
                 circle_size = 8
-                
+
                 if 1 <= position <= 9:
                     cx, cy = x + w / 2, y + h - 20
                 elif 11 <= position <= 19:
@@ -467,7 +491,7 @@ class MonopolyGUI:
                     cx, cy = x + 20, y + h / 2
                 else:
                     cx, cy = x + w / 2, y + h / 2
-                
+
                 self.board_canvas.create_oval(
                     cx - circle_size, cy - circle_size,
                     cx + circle_size, cy + circle_size,
@@ -545,7 +569,7 @@ class MonopolyGUI:
         dialog.configure(fg_color="#2E8B57")
         dialog.transient(self.root)
         dialog.grab_set()
-        
+
         # Título
         title_label = ctk.CTkLabel(
             dialog,
@@ -554,18 +578,18 @@ class MonopolyGUI:
             text_color="white"
         )
         title_label.pack(pady=20)
-        
+
         # Frame para número de jugadores
         num_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
         num_frame.pack(pady=10, padx=30, fill="x")
-        
+
         ctk.CTkLabel(
             num_frame,
             text="Número de jugadores (2-6):",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color="white"
         ).pack(side="left", padx=20, pady=10)
-        
+
         num_players_var = tk.IntVar(value=2)
         num_spinbox = ctk.CTkOptionMenu(
             num_frame,
@@ -577,7 +601,7 @@ class MonopolyGUI:
             width=100
         )
         num_spinbox.pack(side="right", padx=20, pady=10)
-        
+
         # Frame para nombres de jugadores
         names_frame = ctk.CTkScrollableFrame(
             dialog,
@@ -585,15 +609,16 @@ class MonopolyGUI:
             height=250
         )
         names_frame.pack(pady=10, padx=30, fill="both", expand=True)
-        
+
         player_entries = []
         colors = ["red", "blue", "green", "yellow", "purple", "orange"]
-        color_names = ["Rojo 🔴", "Azul 🔵", "Verde 🟢", "Amarillo 🟡", "Púrpura 🟣", "Naranja 🟠"]
-        
+        color_names = ["Rojo 🔴", "Azul 🔵", "Verde 🟢",
+                       "Amarillo 🟡", "Púrpura 🟣", "Naranja 🟠"]
+
         for i in range(6):
             player_frame = ctk.CTkFrame(names_frame, fg_color="#2d7a56")
             player_frame.pack(pady=5, padx=10, fill="x")
-            
+
             color_label = ctk.CTkLabel(
                 player_frame,
                 text=color_names[i],
@@ -602,7 +627,7 @@ class MonopolyGUI:
                 width=120
             )
             color_label.pack(side="left", padx=10, pady=8)
-            
+
             entry = ctk.CTkEntry(
                 player_frame,
                 placeholder_text=f"Jugador {i+1}",
@@ -611,7 +636,7 @@ class MonopolyGUI:
             )
             entry.pack(side="right", padx=10, pady=8)
             player_entries.append(entry)
-        
+
         # Checkbox para animación de dados
         anim_var = tk.BooleanVar(value=self.animate_dice)
         anim_check = ctk.CTkCheckBox(
@@ -624,39 +649,40 @@ class MonopolyGUI:
             hover_color="#45a049"
         )
         anim_check.pack(pady=10)
-        
+
         # Frame para botones
         button_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
         button_frame.pack(pady=15)
-        
+
         def on_start():
             num = int(num_players_var.get())
             self.game.players = []
-            
+
             for i in range(num):
                 name = player_entries[i].get().strip()
                 if not name:
                     name = f"Jugador {i+1}"
-                
+
                 player = Player(name=name, color=colors[i])
                 self.game.players.append(player)
-            
+
             self.animate_dice = anim_var.get()
             self.game.game_started = True
             self.update_players_display()
             self.update_turn_display()
-            
+
             # Habilitar controles
             self.roll_button.configure(state="normal")
             self.setup_button.configure(state="disabled")
             self.build_button.configure(state="normal")
             self.mortgage_button.configure(state="normal")
-            
+            self.trade_button.configure(state="normal")
+
             dialog.destroy()
-        
+
         def on_cancel():
             dialog.destroy()
-        
+
         start_button = ctk.CTkButton(
             button_frame,
             text="▶️ Iniciar Juego",
@@ -668,7 +694,7 @@ class MonopolyGUI:
             height=40
         )
         start_button.pack(side="left", padx=10)
-        
+
         cancel_button = ctk.CTkButton(
             button_frame,
             text="❌ Cancelar",
@@ -680,7 +706,7 @@ class MonopolyGUI:
             height=40
         )
         cancel_button.pack(side="right", padx=10)
-        
+
         dialog.wait_window()
 
     def update_players_display(self):
@@ -781,10 +807,10 @@ class MonopolyGUI:
     def roll_dice(self):
         """Lanza los dados y mueve al jugador"""
         current_player = self.game.players[self.game.current_player_index]
-        
+
         # Deshabilitar botones durante la animación
         self.roll_button.configure(state="disabled")
-        
+
         if self.animate_dice:
             # Animación de dados
             self.animate_dice_roll(current_player)
@@ -793,18 +819,19 @@ class MonopolyGUI:
             dice1 = random.randint(1, 6)
             dice2 = random.randint(1, 6)
             self.process_dice_result(current_player, dice1, dice2)
-    
+
     def animate_dice_roll(self, player):
         """Anima el lanzamiento de dados"""
         animation_steps = 15
         current_step = [0]
-        
+
         def animate_step():
             if current_step[0] < animation_steps:
                 # Generar números aleatorios para la animación
                 d1 = random.randint(1, 6)
                 d2 = random.randint(1, 6)
-                self.dice_label.configure(text=f"🎲 Dados: {d1} + {d2} = {d1 + d2}")
+                self.dice_label.configure(
+                    text=f"🎲 Dados: {d1} + {d2} = {d1 + d2}")
                 current_step[0] += 1
                 self.root.after(50, animate_step)
             else:
@@ -812,47 +839,50 @@ class MonopolyGUI:
                 dice1 = random.randint(1, 6)
                 dice2 = random.randint(1, 6)
                 self.process_dice_result(player, dice1, dice2)
-        
+
         animate_step()
-    
+
     def process_dice_result(self, current_player, dice1, dice2):
         """Procesa el resultado de los dados y mueve al jugador"""
         total = dice1 + dice2
         self.last_dice_roll = (dice1, dice2)
-        
+
         is_doubles = dice1 == dice2
-        self.dice_label.configure(text=f"🎲 Dados: {dice1} + {dice2} = {total}" + (" (¡DOBLES!)" if is_doubles else ""))
-        
+        self.dice_label.configure(
+            text=f"🎲 Dados: {dice1} + {dice2} = {total}" + (" (¡DOBLES!)" if is_doubles else ""))
+
         # Verificar si está en la cárcel
         if current_player.in_jail:
             self.handle_jail_turn(current_player, dice1, dice2)
             return
-        
+
         # Mover jugador progresivamente
         old_position = current_player.position
         new_position = (current_player.position + total) % 40
-        
+
         # Movimiento progresivo casilla por casilla
-        self.move_player_animated(current_player, old_position, new_position, total)
-    
+        self.move_player_animated(
+            current_player, old_position, new_position, total)
+
     def move_player_animated(self, player, old_pos, new_pos, steps):
         """Mueve al jugador de forma animada casilla por casilla"""
         current_step = [0]
         current_position = [old_pos]
-        
+
         def move_step():
             if current_step[0] < steps:
                 current_position[0] = (current_position[0] + 1) % 40
                 player.position = current_position[0]
                 self.draw_players_on_board()
                 current_step[0] += 1
-                self.root.after(200, move_step)  # 200ms por casilla
+                # Usar velocidad configurable
+                self.root.after(self.animation_speed, move_step)
             else:
                 # Movimiento completado
                 self.finish_player_movement(player, old_pos, new_pos)
-        
+
         move_step()
-    
+
     def finish_player_movement(self, player, old_pos, new_pos):
         """Finaliza el movimiento del jugador y procesa la casilla"""
         # Verificar si pasó por la Salida
@@ -860,7 +890,7 @@ class MonopolyGUI:
             player.money += 200
             messagebox.showinfo(
                 "¡Salida!", f"{player.name} pasó por la Salida y recibió $200")
-        
+
         # Verificar si cayó en "Ir a la Cárcel"
         if player.position == 30:
             self.game.send_to_jail(player)
@@ -871,16 +901,17 @@ class MonopolyGUI:
             self.update_turn_display()
             self.end_turn_button.configure(state="normal")
             return
-        
+
         # Procesar la casilla donde cayó
-        self.process_landing(player, self.last_dice_roll[0] + self.last_dice_roll[1])
-        
+        self.process_landing(
+            player, self.last_dice_roll[0] + self.last_dice_roll[1])
+
         self.update_players_display()
         self.draw_players_on_board()
-        
+
         # Verificar victoria
         self.check_victory()
-        
+
         # Habilitar botón de terminar turno
         self.end_turn_button.configure(state="normal")
 
@@ -921,22 +952,131 @@ class MonopolyGUI:
                 messagebox.showerror("Error", "No se pudo completar la compra")
 
     def pay_rent_to_owner(self, player: Player, property_obj: Property, dice_roll: int):
-        """Paga el alquiler al dueño de la propiedad"""
+        """Paga el alquiler al dueño de la propiedad con diálogo mejorado"""
         rent = self.game.calculate_rent(property_obj)
 
         if property_obj.property_type == PropertyType.UTILITY:
             rent *= dice_roll
 
         if rent > 0:
-            message = (f"{player.name} debe pagar ${rent} de alquiler a {property_obj.owner.name}\n"
-                       f"Propiedad: {property_obj.name}")
+            # Crear diálogo personalizado para pago de alquiler
+            dialog = ctk.CTkToplevel(self.root)
+            dialog.title("💰 Pago de Alquiler")
+            dialog.geometry("450x350")
+            dialog.configure(fg_color="#2E8B57")
+            dialog.transient(self.root)
+            dialog.grab_set()
 
-            messagebox.showinfo("Pago de Alquiler", message)
+            # Título
+            title = ctk.CTkLabel(
+                dialog,
+                text="💰 Pago de Alquiler",
+                font=ctk.CTkFont(size=20, weight="bold"),
+                text_color="white"
+            )
+            title.pack(pady=15)
 
-            if not self.game.pay_rent(player, property_obj, dice_roll):
-                messagebox.showerror("Bancarrota",
-                                     f"{player.name} no puede pagar el alquiler. ¡Bancarrota!")
-                player.bankrupt = True
+            # Frame de información
+            info_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+            info_frame.pack(pady=10, padx=20, fill="both", expand=True)
+
+            # Información de la propiedad
+            prop_info = ctk.CTkLabel(
+                info_frame,
+                text=f"🏠 Propiedad: {property_obj.name}",
+                font=ctk.CTkFont(size=14, weight="bold"),
+                text_color="white"
+            )
+            prop_info.pack(pady=10)
+
+            # Dueño
+            owner_info = ctk.CTkLabel(
+                info_frame,
+                text=f"👤 Dueño: {property_obj.owner.name}",
+                font=ctk.CTkFont(size=13),
+                text_color="yellow"
+            )
+            owner_info.pack(pady=5)
+
+            # Inquilino
+            tenant_info = ctk.CTkLabel(
+                info_frame,
+                text=f"👤 Inquilino: {player.name}",
+                font=ctk.CTkFont(size=13),
+                text_color="lightblue"
+            )
+            tenant_info.pack(pady=5)
+
+            # Separador
+            separator = ctk.CTkFrame(info_frame, height=2, fg_color="white")
+            separator.pack(pady=10, padx=30, fill="x")
+
+            # Monto del alquiler
+            rent_label = ctk.CTkLabel(
+                info_frame,
+                text=f"💵 Alquiler a pagar: ${rent}",
+                font=ctk.CTkFont(size=16, weight="bold"),
+                text_color="#FFD700"
+            )
+            rent_label.pack(pady=10)
+
+            # Dinero disponible
+            money_label = ctk.CTkLabel(
+                info_frame,
+                text=f"💰 Tu dinero: ${player.money}",
+                font=ctk.CTkFont(size=13),
+                text_color="white" if player.money >= rent else "#FF6B6B"
+            )
+            money_label.pack(pady=5)
+
+            # Dinero después del pago
+            remaining = player.money - rent
+            remaining_label = ctk.CTkLabel(
+                info_frame,
+                text=f"📉 Después del pago: ${remaining}",
+                font=ctk.CTkFont(size=13),
+                text_color="#90EE90" if remaining >= 0 else "#FF4444"
+            )
+            remaining_label.pack(pady=5)
+
+            # Mensaje de advertencia si no tiene suficiente
+            if player.money < rent:
+                warning = ctk.CTkLabel(
+                    info_frame,
+                    text="⚠️ NO TIENES SUFICIENTE DINERO - BANCARROTA",
+                    font=ctk.CTkFont(size=12, weight="bold"),
+                    text_color="#FF4444"
+                )
+                warning.pack(pady=10)
+
+            # Botón de aceptar
+            def on_accept():
+                dialog.destroy()
+
+                # Realizar el pago
+                if not self.game.pay_rent(player, property_obj, dice_roll):
+                    messagebox.showerror(
+                        "🚫 Bancarrota",
+                        f"{player.name} no puede pagar el alquiler de ${rent}.\n¡Ha caído en bancarrota!"
+                    )
+                    player.bankrupt = True
+                else:
+                    # Actualizar visualización
+                    self.update_players_display()
+
+            accept_btn = ctk.CTkButton(
+                dialog,
+                text="💸 Pagar Alquiler",
+                command=on_accept,
+                fg_color="#4CAF50" if player.money >= rent else "#F44336",
+                hover_color="#45a049" if player.money >= rent else "#d32f2f",
+                font=ctk.CTkFont(size=14, weight="bold"),
+                width=200,
+                height=40
+            )
+            accept_btn.pack(pady=15)
+
+            dialog.wait_window()
 
     def process_special_square(self, player: Player, position: int):
         """Procesa las casillas especiales del tablero"""
@@ -1434,6 +1574,433 @@ class MonopolyGUI:
             self.end_turn_button.configure(state="disabled")
             self.build_button.configure(state="disabled")
             self.mortgage_button.configure(state="disabled")
+            self.trade_button.configure(state="disabled")
+
+    def show_options(self):
+        """Muestra el menú de opciones y ajustes"""
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("⚙️ Opciones y Ajustes")
+        dialog.geometry("500x400")
+        dialog.configure(fg_color="#2E8B57")
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        # Título
+        title = ctk.CTkLabel(
+            dialog,
+            text="⚙️ Opciones y Ajustes",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            text_color="white"
+        )
+        title.pack(pady=20)
+
+        # Frame principal
+        main_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+        main_frame.pack(pady=10, padx=30, fill="both", expand=True)
+
+        # Animación de dados
+        anim_frame = ctk.CTkFrame(main_frame, fg_color="#2d7a56")
+        anim_frame.pack(pady=10, padx=15, fill="x")
+
+        anim_label = ctk.CTkLabel(
+            anim_frame,
+            text="🎲 Animación de dados:",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white"
+        )
+        anim_label.pack(side="left", padx=15, pady=10)
+
+        anim_var = tk.BooleanVar(value=self.animate_dice)
+        anim_switch = ctk.CTkSwitch(
+            anim_frame,
+            text="Activada" if self.animate_dice else "Desactivada",
+            variable=anim_var,
+            fg_color="#4CAF50",
+            progress_color="#45a049",
+            command=lambda: anim_switch.configure(
+                text="Activada" if anim_var.get() else "Desactivada")
+        )
+        anim_switch.pack(side="right", padx=15, pady=10)
+
+        # Velocidad de movimiento
+        speed_frame = ctk.CTkFrame(main_frame, fg_color="#2d7a56")
+        speed_frame.pack(pady=10, padx=15, fill="x")
+
+        speed_label = ctk.CTkLabel(
+            speed_frame,
+            text="💨 Velocidad de movimiento:",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white"
+        )
+        speed_label.pack(side="left", padx=15, pady=10)
+
+        speed_var = tk.IntVar(value=self.animation_speed)
+        speed_value_label = ctk.CTkLabel(
+            speed_frame,
+            text=f"{self.animation_speed}ms",
+            font=ctk.CTkFont(size=12),
+            text_color="white"
+        )
+        speed_value_label.pack(side="right", padx=15, pady=10)
+
+        def update_speed(value):
+            speed_value_label.configure(text=f"{int(value)}ms")
+
+        speed_slider = ctk.CTkSlider(
+            main_frame,
+            from_=50,
+            to=500,
+            number_of_steps=45,
+            variable=speed_var,
+            command=update_speed,
+            fg_color="#4CAF50",
+            progress_color="#45a049"
+        )
+        speed_slider.pack(pady=5, padx=30, fill="x")
+
+        # Labels de velocidad
+        speed_labels_frame = ctk.CTkFrame(main_frame, fg_color="#3a9f6e")
+        speed_labels_frame.pack(fill="x", padx=30)
+
+        ctk.CTkLabel(
+            speed_labels_frame,
+            text="Rápido",
+            font=ctk.CTkFont(size=10),
+            text_color="white"
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            speed_labels_frame,
+            text="Lento",
+            font=ctk.CTkFont(size=10),
+            text_color="white"
+        ).pack(side="right")
+
+        # Información del tablero
+        info_frame = ctk.CTkFrame(main_frame, fg_color="#2d7a56")
+        info_frame.pack(pady=15, padx=15, fill="x")
+
+        info_label = ctk.CTkLabel(
+            info_frame,
+            text=f"🎲 Tamaño del tablero: {self.board_size}x{self.board_size} px",
+            font=ctk.CTkFont(size=12),
+            text_color="white"
+        )
+        info_label.pack(pady=10, padx=15)
+
+        # Botones
+        button_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
+        button_frame.pack(pady=15)
+
+        def on_save():
+            self.animate_dice = anim_var.get()
+            self.animation_speed = speed_var.get()
+            messagebox.showinfo(
+                "✅ Guardado", "Configuración guardada correctamente")
+            dialog.destroy()
+
+        def on_cancel():
+            dialog.destroy()
+
+        save_btn = ctk.CTkButton(
+            button_frame,
+            text="✅ Guardar",
+            command=on_save,
+            fg_color="#4CAF50",
+            hover_color="#45a049",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=120
+        )
+        save_btn.pack(side="left", padx=10)
+
+        cancel_btn = ctk.CTkButton(
+            button_frame,
+            text="❌ Cancelar",
+            command=on_cancel,
+            fg_color="#F44336",
+            hover_color="#d32f2f",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=120
+        )
+        cancel_btn.pack(side="right", padx=10)
+
+        dialog.wait_window()
+
+    def trade_dialog(self):
+        """Diálogo para intercambiar propiedades entre jugadores"""
+        if not self.game.game_started or len(self.game.players) < 2:
+            messagebox.showwarning(
+                "Advertencia", "Se necesitan al menos 2 jugadores para intercambiar")
+            return
+
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("🔄 Intercambiar Propiedades")
+        dialog.geometry("700x600")
+        dialog.configure(fg_color="#2E8B57")
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        # Título
+        title = ctk.CTkLabel(
+            dialog,
+            text="🔄 Intercambio de Propiedades entre Jugadores",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="white"
+        )
+        title.pack(pady=15)
+
+        # Frame principal con dos columnas
+        main_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+        main_frame.pack(pady=10, padx=20, fill="both", expand=True)
+
+        # Jugador 1
+        left_frame = ctk.CTkFrame(main_frame, fg_color="#2d7a56")
+        left_frame.pack(side="left", padx=10, pady=10,
+                        fill="both", expand=True)
+
+        ctk.CTkLabel(
+            left_frame,
+            text="👤 Jugador 1:",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white"
+        ).pack(pady=5)
+
+        player1_var = tk.StringVar()
+        player1_combo = ctk.CTkComboBox(
+            left_frame,
+            values=[p.name for p in self.game.players if p.properties],
+            variable=player1_var,
+            font=ctk.CTkFont(size=12),
+            state="readonly"
+        )
+        player1_combo.pack(pady=5, padx=10, fill="x")
+
+        ctk.CTkLabel(
+            left_frame,
+            text="Propiedades:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="white"
+        ).pack(pady=5)
+
+        prop1_frame = ctk.CTkScrollableFrame(
+            left_frame, fg_color="#1e5f3d", height=200)
+        prop1_frame.pack(pady=5, padx=10, fill="both", expand=True)
+
+        prop1_vars = []
+
+        def update_player1_props(*args):
+            for widget in prop1_frame.winfo_children():
+                widget.destroy()
+            prop1_vars.clear()
+
+            player_name = player1_var.get()
+            if player_name:
+                player = next(
+                    (p for p in self.game.players if p.name == player_name), None)
+                if player and player.properties:
+                    for prop in player.properties:
+                        var = tk.BooleanVar()
+                        prop1_vars.append((var, prop))
+                        cb = ctk.CTkCheckBox(
+                            prop1_frame,
+                            text=f"{prop.name} (${prop.price})",
+                            variable=var,
+                            font=ctk.CTkFont(size=11),
+                            text_color="white"
+                        )
+                        cb.pack(anchor="w", pady=2, padx=5)
+
+        player1_var.trace('w', update_player1_props)
+
+        # Dinero de jugador 1
+        ctk.CTkLabel(
+            left_frame,
+            text="Dinero a ofrecer:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="white"
+        ).pack(pady=5)
+
+        money1_var = tk.IntVar(value=0)
+        money1_entry = ctk.CTkEntry(
+            left_frame,
+            textvariable=money1_var,
+            font=ctk.CTkFont(size=12),
+            width=120
+        )
+        money1_entry.pack(pady=5)
+
+        # Jugador 2
+        right_frame = ctk.CTkFrame(main_frame, fg_color="#2d7a56")
+        right_frame.pack(side="right", padx=10, pady=10,
+                         fill="both", expand=True)
+
+        ctk.CTkLabel(
+            right_frame,
+            text="👤 Jugador 2:",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white"
+        ).pack(pady=5)
+
+        player2_var = tk.StringVar()
+        player2_combo = ctk.CTkComboBox(
+            right_frame,
+            values=[p.name for p in self.game.players if p.properties],
+            variable=player2_var,
+            font=ctk.CTkFont(size=12),
+            state="readonly"
+        )
+        player2_combo.pack(pady=5, padx=10, fill="x")
+
+        ctk.CTkLabel(
+            right_frame,
+            text="Propiedades:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="white"
+        ).pack(pady=5)
+
+        prop2_frame = ctk.CTkScrollableFrame(
+            right_frame, fg_color="#1e5f3d", height=200)
+        prop2_frame.pack(pady=5, padx=10, fill="both", expand=True)
+
+        prop2_vars = []
+
+        def update_player2_props(*args):
+            for widget in prop2_frame.winfo_children():
+                widget.destroy()
+            prop2_vars.clear()
+
+            player_name = player2_var.get()
+            if player_name:
+                player = next(
+                    (p for p in self.game.players if p.name == player_name), None)
+                if player and player.properties:
+                    for prop in player.properties:
+                        var = tk.BooleanVar()
+                        prop2_vars.append((var, prop))
+                        cb = ctk.CTkCheckBox(
+                            prop2_frame,
+                            text=f"{prop.name} (${prop.price})",
+                            variable=var,
+                            font=ctk.CTkFont(size=11),
+                            text_color="white"
+                        )
+                        cb.pack(anchor="w", pady=2, padx=5)
+
+        player2_var.trace('w', update_player2_props)
+
+        # Dinero de jugador 2
+        ctk.CTkLabel(
+            right_frame,
+            text="Dinero a ofrecer:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="white"
+        ).pack(pady=5)
+
+        money2_var = tk.IntVar(value=0)
+        money2_entry = ctk.CTkEntry(
+            right_frame,
+            textvariable=money2_var,
+            font=ctk.CTkFont(size=12),
+            width=120
+        )
+        money2_entry.pack(pady=5)
+
+        # Botones
+        button_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
+        button_frame.pack(pady=15)
+
+        def on_trade():
+            player1_name = player1_var.get()
+            player2_name = player2_var.get()
+
+            if not player1_name or not player2_name:
+                messagebox.showwarning(
+                    "Advertencia", "Selecciona ambos jugadores")
+                return
+
+            if player1_name == player2_name:
+                messagebox.showwarning(
+                    "Advertencia", "No puedes intercambiar contigo mismo")
+                return
+
+            player1 = next(
+                (p for p in self.game.players if p.name == player1_name), None)
+            player2 = next(
+                (p for p in self.game.players if p.name == player2_name), None)
+
+            # Obtener propiedades seleccionadas
+            props1 = [prop for var, prop in prop1_vars if var.get()]
+            props2 = [prop for var, prop in prop2_vars if var.get()]
+
+            money1 = money1_var.get()
+            money2 = money2_var.get()
+
+            # Validar dinero disponible
+            if money1 > player1.money:
+                messagebox.showerror(
+                    "Error", f"{player1.name} no tiene suficiente dinero")
+                return
+
+            if money2 > player2.money:
+                messagebox.showerror(
+                    "Error", f"{player2.name} no tiene suficiente dinero")
+                return
+
+            # Realizar intercambio
+            # Transferir propiedades
+            for prop in props1:
+                player1.properties.remove(prop)
+                player2.properties.append(prop)
+                prop.owner = player2
+
+            for prop in props2:
+                player2.properties.remove(prop)
+                player1.properties.append(prop)
+                prop.owner = player1
+
+            # Transferir dinero
+            player1.money -= money1
+            player1.money += money2
+            player2.money -= money2
+            player2.money += money1
+
+            # Actualizar visualización
+            self.update_players_display()
+            self.draw_board()
+            self.draw_players_on_board()
+
+            messagebox.showinfo(
+                "✅ Intercambio exitoso",
+                f"Intercambio completado entre {player1.name} y {player2.name}"
+            )
+            dialog.destroy()
+
+        def on_cancel():
+            dialog.destroy()
+
+        trade_btn = ctk.CTkButton(
+            button_frame,
+            text="🔄 Realizar Intercambio",
+            command=on_trade,
+            fg_color="#4CAF50",
+            hover_color="#45a049",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=180
+        )
+        trade_btn.pack(side="left", padx=10)
+
+        cancel_btn = ctk.CTkButton(
+            button_frame,
+            text="❌ Cancelar",
+            command=on_cancel,
+            fg_color="#F44336",
+            hover_color="#d32f2f",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=120
+        )
+        cancel_btn.pack(side="right", padx=10)
+
+        dialog.wait_window()
 
     def run(self):
         """Ejecuta el juego"""
