@@ -10,6 +10,14 @@ import random
 from monopoly_game import MonopolyGame, Player, Property, PropertyType
 from game_data import BOARD_PROPERTIES, PROPERTY_COLORS
 
+# Intentar importar modelos de agentes RL
+try:
+    from models import MonopolyAgent
+    RL_AGENT_AVAILABLE = True
+except ImportError:
+    RL_AGENT_AVAILABLE = False
+    print("Advertencia: No se pudieron cargar los modelos de agentes RL")
+
 # Configurar tema de CustomTkinter
 ctk.set_appearance_mode("light")  # Modes: "System" (standard), "Dark", "Light"
 # Themes: "blue" (standard), "green", "dark-blue"
@@ -630,12 +638,12 @@ class MonopolyGUI:
         """Configura los jugadores del juego con interfaz mejorada"""
         # Crear ventana de diálogo personalizada
         dialog = ctk.CTkToplevel(self.root)
-        dialog.title("⚽ Configuración de Jugadores")
-        dialog.geometry("600x500")
+        dialog.title("⚽ Configuración de Jugadores y Agentes")
+        dialog.geometry("700x600")  # Aumentado para acomodar mejor los controles
         dialog.configure(fg_color="#2E8B57")
         dialog.transient(self.root)
         dialog.grab_set()
-
+            
         # Título
         title_label = ctk.CTkLabel(
             dialog,
@@ -644,18 +652,18 @@ class MonopolyGUI:
             text_color="white"
         )
         title_label.pack(pady=20)
-
+            
         # Frame para número de jugadores
         num_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
         num_frame.pack(pady=10, padx=30, fill="x")
-
+            
         ctk.CTkLabel(
             num_frame,
             text="Número de jugadores (2-6):",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color="white"
         ).pack(side="left", padx=20, pady=10)
-
+            
         num_players_var = tk.IntVar(value=2)
         num_spinbox = ctk.CTkOptionMenu(
             num_frame,
@@ -667,24 +675,28 @@ class MonopolyGUI:
             width=100
         )
         num_spinbox.pack(side="right", padx=20, pady=10)
-
+            
         # Frame para nombres de jugadores
         names_frame = ctk.CTkScrollableFrame(
             dialog,
             fg_color="#3a9f6e",
-            height=250
+            height=300  # Aumentado para mejor visualización
         )
         names_frame.pack(pady=10, padx=30, fill="both", expand=True)
-
+            
         player_entries = []
+        player_type_vars = []  # Para seleccionar humano/agente
         colors = ["red", "blue", "green", "yellow", "purple", "orange"]
-        color_names = ["Rojo 🔴", "Azul 🔵", "Verde 🟢",
-                       "Amarillo 🟡", "Púrpura 🟣", "Naranja 🟠"]
-
+        color_names = ["Rojo 🔴", "Azul 🔵", "Verde 🟢", "Amarillo 🟡", "Púrpura 🟣", "Naranja 🟠"]
+            
+        # Tipos de jugador disponibles
+        player_types = ["Humano", "Agente Simple", "Agente RL"]
+            
         for i in range(6):
             player_frame = ctk.CTkFrame(names_frame, fg_color="#2d7a56")
-            player_frame.pack(pady=5, padx=10, fill="x")
-
+            player_frame.pack(pady=8, padx=10, fill="x")  # Aumentado pady para mejor espaciado
+                
+            # Color y nombre
             color_label = ctk.CTkLabel(
                 player_frame,
                 text=color_names[i],
@@ -693,16 +705,29 @@ class MonopolyGUI:
                 width=120
             )
             color_label.pack(side="left", padx=10, pady=8)
-
+                
             entry = ctk.CTkEntry(
                 player_frame,
                 placeholder_text=f"Jugador {i+1}",
                 font=ctk.CTkFont(size=12),
-                width=300
+                width=200  # Reducido para acomodar el combobox
             )
-            entry.pack(side="right", padx=10, pady=8)
+            entry.pack(side="left", padx=10, pady=8)
             player_entries.append(entry)
-
+                
+            # Tipo de jugador (Humano/Agente)
+            type_var = tk.StringVar(value="Humano")
+            type_combo = ctk.CTkComboBox(
+                player_frame,
+                values=player_types,
+                variable=type_var,
+                font=ctk.CTkFont(size=11),
+                width=150,
+                state="readonly"
+            )
+            type_combo.pack(side="right", padx=10, pady=8)
+            player_type_vars.append(type_var)
+            
         # Checkbox para animación de dados
         anim_var = tk.BooleanVar(value=self.animate_dice)
         anim_check = ctk.CTkCheckBox(
@@ -715,40 +740,56 @@ class MonopolyGUI:
             hover_color="#45a049"
         )
         anim_check.pack(pady=10)
-
+            
         # Frame para botones
         button_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
         button_frame.pack(pady=15)
-
+            
         def on_start():
             num = int(num_players_var.get())
             self.game.players = []
-
+                
             for i in range(num):
                 name = player_entries[i].get().strip()
                 if not name:
                     name = f"Jugador {i+1}"
-
-                player = Player(name=name, color=colors[i])
+                    
+                # Determinar tipo de jugador
+                player_type = player_type_vars[i].get()
+                is_human = player_type == "Humano"
+                is_rl_agent = player_type == "Agente RL"
+                    
+                player = Player(name=name, color=colors[i], is_human=is_human)
+                    
+                # Si es agente RL, cargar modelo
+                if is_rl_agent:
+                    try:
+                        from models import MonopolyAgent
+                        # Crear agente RL (esto sería mejorado en una implementación completa)
+                        player.is_rl_agent = True
+                    except ImportError:
+                        messagebox.showwarning("Advertencia", f"No se pudo cargar el agente RL para {name}")
+                        player.is_human = True  # Fallback a humano
+                    
                 self.game.players.append(player)
-
+                
             self.animate_dice = anim_var.get()
             self.game.game_started = True
             self.update_players_display()
             self.update_turn_display()
-
+                
             # Habilitar controles
             self.roll_button.configure(state="normal")
             self.setup_button.configure(state="disabled")
             self.build_button.configure(state="normal")
             self.mortgage_button.configure(state="normal")
             self.trade_button.configure(state="normal")
-
+                
             dialog.destroy()
-
+            
         def on_cancel():
             dialog.destroy()
-
+            
         start_button = ctk.CTkButton(
             button_frame,
             text="▶️ Iniciar Juego",
@@ -760,7 +801,7 @@ class MonopolyGUI:
             height=40
         )
         start_button.pack(side="left", padx=10)
-
+            
         cancel_button = ctk.CTkButton(
             button_frame,
             text="❌ Cancelar",
@@ -772,7 +813,7 @@ class MonopolyGUI:
             height=40
         )
         cancel_button.pack(side="right", padx=10)
-
+            
         dialog.wait_window()
 
     def update_players_display(self):
@@ -873,10 +914,15 @@ class MonopolyGUI:
     def roll_dice(self):
         """Lanza los dados y mueve al jugador"""
         current_player = self.game.players[self.game.current_player_index]
-
+        
+        # Si es un agente, jugar automáticamente
+        if not current_player.is_human:
+            self.roll_dice_for_agent(current_player)
+            return
+        
         # Deshabilitar botones durante la animación
         self.roll_button.configure(state="disabled")
-
+        
         if self.animate_dice:
             # Animación de dados
             self.animate_dice_roll(current_player)
@@ -885,6 +931,42 @@ class MonopolyGUI:
             dice1 = random.randint(1, 6)
             dice2 = random.randint(1, 6)
             self.process_dice_result(current_player, dice1, dice2)
+    
+    def roll_dice_for_agent(self, player):
+        """Lanza dados automáticamente para un agente"""
+        # Si es un agente RL y los modelos están disponibles, usar modelo
+        if player.is_rl_agent and RL_AGENT_AVAILABLE:
+            try:
+                # Crear representación del estado (esto sería mejorado en una implementación completa)
+                state = self._get_state_for_agent(player)
+                # En una implementación real, aquí se usaría el modelo para tomar decisiones
+                # Por ahora, solo lanzamos dados como ejemplo
+                pass
+            except Exception as e:
+                print(f"Error usando agente RL: {e}")
+        
+        # Para agentes simples o si hay error con RL, lanzar dados directamente
+        dice1 = random.randint(1, 6)
+        dice2 = random.randint(1, 6)
+        
+        # Mostrar resultado en la interfaz
+        is_doubles = dice1 == dice2
+        self.dice_label.configure(
+            text=f"🎲 Dados: {dice1} + {dice2} = {dice1 + dice2}" + (" (¡DOBLES!)" if is_doubles else ""))
+        
+        # Deshabilitar botón durante el movimiento
+        self.roll_button.configure(state="disabled")
+        
+        # Procesar resultado
+        self.process_dice_result(player, dice1, dice2)
+    
+    def _get_state_for_agent(self, player):
+        """Obtiene la representación del estado para un agente"""
+        # Esta es una implementación básica, en una versión completa se conectaría con el modelo
+        if RL_AGENT_AVAILABLE:
+            agent = MonopolyAgent(state_size=8, action_size=10)
+            return agent.get_state_representation(self.game, player)
+        return None
 
     def animate_dice_roll(self, player):
         """Anima el lanzamiento de dados"""

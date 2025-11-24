@@ -51,6 +51,8 @@ class Player:
     jail_turns: int = 0
     get_out_of_jail_cards: int = 0
     bankrupt: bool = False
+    is_human: bool = True  # Para distinguir entre humanos y agentes
+    is_rl_agent: bool = False  # Para identificar agentes de RL
 
 
 class MonopolyGame:
