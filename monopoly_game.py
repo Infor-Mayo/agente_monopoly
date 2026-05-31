@@ -255,7 +255,27 @@ class MonopolyGame:
             message += f"\n\nCobraste ${amount} de cada jugador"
 
         elif action == "move_to_nearest":
-            message += "\n\nMuévete al más cercano"
+            rtype = card.get("type", "railroad")
+            pos = player.position
+            if rtype == "railroad":
+                rail_positions = [p for p, d in BOARD_PROPERTIES.items() if d.get("type") == "railroad"]
+                nearest = min(rail_positions, key=lambda rp: (rp - pos) % 40 if (rp - pos) % 40 != 0 else 40)
+                if (nearest - pos) % 40 < 40:
+                    if nearest < pos or nearest == 0:
+                        player.money += 200
+                        message += "\n\nPasaste por la Salida: +$200"
+                    player.position = nearest
+                    message += f"\n\nTe mueves a {BOARD_PROPERTIES[nearest]['name']}"
+                    if "multiplier" in card:
+                        message += f" (pagarás el doble de alquiler)"
+            elif rtype == "utility":
+                util_positions = [p for p, d in BOARD_PROPERTIES.items() if d.get("type") == "utility"]
+                nearest = min(util_positions, key=lambda up: (up - pos) % 40 if (up - pos) % 40 != 0 else 40)
+                if nearest < pos or nearest == 0:
+                    player.money += 200
+                    message += "\n\nPasaste por la Salida: +$200"
+                player.position = nearest
+                message += f"\n\nTe mueves a {BOARD_PROPERTIES[nearest]['name']}"
 
         return message
 
@@ -409,6 +429,35 @@ class MonopolyGame:
         player.money -= unmortgage_cost
         return True
 
+
+    def auction_property(self, property_obj: Property) -> tuple:
+        """Subasta una propiedad entre todos los jugadores no bankrupt.
+        Retorna (winner_player, winning_bid) o (None, 0) si nadie compra.
+        """
+        active = [p for p in self.players if not p.bankrupt and p.money > 0]
+        if not active:
+            return (None, 0)
+        winner = None
+        winning_bid = 0
+        remaining = active[:]
+        random.shuffle(remaining)
+        for bidder in remaining:
+            if bidder.money <= winning_bid:
+                continue
+            max_bid = min(bidder.money, int(property_obj.price * 1.5))
+            if max_bid <= winning_bid:
+                continue
+            bid = max(winning_bid + 1, int(property_obj.price * 0.5))
+            bid = min(bid, max_bid)
+            if bid > winning_bid:
+                winner = bidder
+                winning_bid = bid
+        if winner and winning_bid >= int(property_obj.price * 0.25):
+            winner.money -= winning_bid
+            property_obj.owner = winner
+            winner.properties.append(property_obj)
+            return (winner, winning_bid)
+        return (None, 0)
 
 if __name__ == "__main__":
     # Inicializar el juego

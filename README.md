@@ -14,7 +14,7 @@
 ## 🎮 Características
 
 - **Interfaz gráfica completa** con tablero visual del Monopoly
-- **2-6 jugadores** pueden jugar simultáneamente
+- **2-10 jugadores** pueden jugar simultáneamente
 - **Todas las mecánicas clásicas**:
   - Movimiento con dados
   - Compra y venta de propiedades
@@ -23,6 +23,16 @@
   - Sistema de cárcel
   - Impuestos y multas
   - Detección de bancarrota y victoria
+- **Agentes de aprendizaje por refuerzo** entrenables visualmente
+  - Entrenamiento de agentes RL con interfaz visual
+  - Algoritmo REINFORCE con redes neuronales
+  - Visualización en tiempo real de acciones de agentes
+  - Tablero interactivo con movimiento de jugadores
+  - Estadísticas detalladas con scroll
+  - Registro de acciones tomadas por agentes
+  - Visualización directa en el tablero principal
+  - Hasta 10 jugadores en simulaciones de entrenamiento
+  - Sin límite de agentes RL entrenables
 
 ## 🚀 Cómo ejecutar el juego
 
@@ -33,6 +43,12 @@
 
 ### Opción 2: Ejecutar desde el archivo principal
 - Doble clic en `main.py` (si tienes Python configurado)
+
+### Opción 3: Entrenar agentes RL
+1. Ejecuta: `python launch_training.py`
+2. Selecciona "Entrenamiento Visual" en la interfaz
+3. Configura los parámetros y agentes a entrenar
+4. Haz clic en "Iniciar Entrenamiento"
 
 ## 🎯 Cómo jugar
 
@@ -58,18 +74,31 @@
 
 ```
 monipoliagent/
-├── main.py              # Archivo principal para ejecutar
-├── monopoly_game.py     # Lógica principal del juego
-├── game_gui.py          # Interfaz gráfica
-├── game_data.py         # Datos del juego (propiedades, cartas)
-├── requirements.txt     # Dependencias (opcional)
-└── README.md           # Este archivo
+├── main.py                     # Archivo principal para ejecutar
+├── monopoly_game.py            # Lógica principal del juego
+├── game_gui.py                 # Interfaz gráfica
+├── game_data.py                # Datos del juego (propiedades, cartas)
+├── requirements.txt            # Dependencias (opcional)
+├── launch_training.py          # Lanzador del entorno de entrenamiento
+├── train_agents_visual.py      # Entrenamiento de agentes con visualización
+├── demo_training.py            # Demo de entrenamiento
+├── game/
+│   ├── training_visualizer.py  # Visualizador de entrenamiento
+│   └── ...                     # Otros módulos del juego
+├── models/
+│   ├── monopoly_agent.py       # Implementación de agentes RL
+│   └── ...                     # Otros modelos
+├── documents/
+│   └── ENTRENAMIENTO_RL.md     # Documentación de entrenamiento
+└── README.md                  # Este archivo
 ```
 
 ## 🛠️ Tecnologías utilizadas
 
 - **Python 3.7+**
 - **Tkinter** (incluido con Python) - Para la interfaz gráfica
+- **CustomTkinter** - Interfaz moderna y mejorada
+- **PyTorch** - Para implementación de agentes de aprendizaje por refuerzo
 - **Librerías estándar**: random, json, dataclasses, enum
 
 ## 🎨 Características de la interfaz
@@ -98,6 +127,8 @@ Puedes modificar fácilmente:
 - [ ] Guardado y carga de partidas
 - [ ] Modo multijugador en red
 - [ ] Temas personalizables
+- [ ] Algoritmos de RL avanzados (PPO, A3C)
+- [ ] Entrenamiento multi-agente competitivo
 
 ## 🐛 Reportar problemas
 
@@ -135,6 +166,8 @@ Monopoly es una marca registrada de Hasbro.
 - [ ] Modo multijugador en red
 - [ ] Temas personalizables
 - [ ] Soporte para otros idiomas
+- [ ] Mejoras en algoritmos de RL
+- [ ] Dashboard de análisis de entrenamiento
 
 ## 📄 Licencia
 

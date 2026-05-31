@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""
+Lanzador del entorno de entrenamiento visual para agentes de Monopoly
+"""
+
+import sys
+import os
+
+# Añadir el directorio raíz al path
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+try:
+    import customtkinter as ctk
+    import tkinter as tk
+    from tkinter import messagebox
+except ImportError:
+    print("❌ Error: CustomTkinter no está instalado.")
+    print("Por favor, instala las dependencias con: pip install customtkinter")
+    sys.exit(1)
+
+try:
+    from game.training_visualizer import TrainingVisualizer
+    from game_gui import MonopolyGUI
+    print("✓ Módulos importados correctamente")
+except ImportError as e:
+    print(f"❌ Error importando módulos: {e}")
+    sys.exit(1)
+
+
+class TrainingLauncher:
+    """Lanzador del entorno de entrenamiento visual"""
+
+    def __init__(self):
+        self.setup_gui()
+
+    def setup_gui(self):
+        """Configura la interfaz gráfica del lanzador"""
+        # Crear ventana principal
+        self.root = ctk.CTk()
+        self.root.title("🚀 Lanzador de Entrenamiento - Monopoly")
+        self.root.geometry("600x400")
+        self.root.configure(fg_color="#2E8B57")
+
+        # Título
+        title_label = ctk.CTkLabel(
+            self.root,
+            text="🚀 Entrenamiento de Agentes de Monopoly",
+            font=ctk.CTkFont(size=24, weight="bold"),
+            text_color="white"
+        )
+        title_label.pack(pady=30)
+
+        # Descripción
+        desc_label = ctk.CTkLabel(
+            self.root,
+            text="Entrena agentes de aprendizaje por refuerzo\npara jugar al Monopoly de forma automatizada",
+            font=ctk.CTkFont(size=14),
+            text_color="white",
+            justify="center"
+        )
+        desc_label.pack(pady=10)
+
+        # Frame principal
+        main_frame = ctk.CTkFrame(self.root, fg_color="#3a9f6e")
+        main_frame.pack(pady=20, padx=30, fill="both", expand=True)
+
+        # Opciones de entrenamiento
+        options_frame = ctk.CTkFrame(main_frame, fg_color="#2d7a56")
+        options_frame.pack(pady=20, padx=20, fill="both", expand=True)
+
+        ctk.CTkLabel(
+            options_frame,
+            text="⚙️ Opciones de Entrenamiento",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="white"
+        ).pack(pady=15)
+
+        # Botones de acción
+        buttons_frame = ctk.CTkFrame(main_frame, fg_color="#2E8B57")
+        buttons_frame.pack(pady=20, padx=20, fill="x")
+
+        # Botón para iniciar entrenamiento visual
+        train_button = ctk.CTkButton(
+            buttons_frame,
+            text="🤖 Iniciar Entrenamiento Visual",
+            command=self.launch_visual_training,
+            fg_color="#4CAF50",
+            hover_color="#45a049",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            height=50
+        )
+        train_button.pack(pady=10, padx=20, fill="x")
+
+        # Botón para entrenamiento en segundo plano
+        background_button = ctk.CTkButton(
+            buttons_frame,
+            text="⚙️ Entrenamiento en Segundo Plano",
+            command=self.launch_background_training,
+            fg_color="#FF9800",
+            hover_color="#e68900",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            height=50
+        )
+        background_button.pack(pady=10, padx=20, fill="x")
+
+        # Botón para cargar modelos existentes
+        load_button = ctk.CTkButton(
+            buttons_frame,
+            text="📂 Cargar Modelos Existentes",
+            command=self.load_existing_models,
+            fg_color="#2196F3",
+            hover_color="#1976D2",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            height=50
+        )
+        load_button.pack(pady=10, padx=20, fill="x")
+
+        # Información
+        info_frame = ctk.CTkFrame(main_frame, fg_color="#1e5f3d")
+        info_frame.pack(pady=15, padx=20, fill="x")
+
+        ctk.CTkLabel(
+            info_frame,
+            text="💡 Consejo: El entrenamiento visual muestra el progreso en tiempo real\n"
+                 "mientras que el entrenamiento en segundo plano es más eficiente",
+            font=ctk.CTkFont(size=12),
+            text_color="white",
+            justify="center"
+        ).pack(pady=10, padx=10)
+
+    def launch_visual_training(self):
+        """Lanza el entrenamiento visual"""
+        try:
+            # Crear una instancia de GUI para usar como parent
+            dummy_gui = MonopolyGUI()
+            dummy_gui.root.withdraw()  # Ocultar la ventana principal
+
+            # Crear y mostrar el visualizador de entrenamiento
+            trainer = TrainingVisualizer(dummy_gui)
+            trainer.create_training_window()
+
+            # Mostrar la ventana principal del dummy
+            dummy_gui.root.deiconify()
+
+        except Exception as e:
+            messagebox.showerror(
+                "Error",
+                f"No se pudo iniciar el entrenamiento visual:\n{str(e)}"
+            )
+
+    def launch_background_training(self):
+        """Lanza el entrenamiento en segundo plano"""
+        messagebox.showinfo(
+            "Entrenamiento en Segundo Plano",
+            "Esta función ejecutará el entrenamiento en segundo plano.\n"
+            "Los resultados se guardarán automáticamente en la carpeta 'trained_models'.\n\n"
+            "Para usar esta función, ejecuta:\n"
+            "python train_agents_visual.py"
+        )
+
+    def load_existing_models(self):
+        """Carga modelos existentes"""
+        messagebox.showinfo(
+            "Cargar Modelos",
+            "Esta función permite cargar modelos previamente entrenados.\n"
+            "Los modelos se encuentran en la carpeta 'trained_models'.\n\n"
+            "Para usar modelos entrenados, configura jugadores como 'Agente RL'\n"
+            "en la configuración del juego principal."
+        )
+
+    def run(self):
+        """Ejecuta el lanzador"""
+        self.root.mainloop()
+
+
+def main():
+    """Función principal"""
+    print("🚀 Iniciando Lanzador de Entrenamiento de Agentes de Monopoly...")
+
+    # Configurar tema de CustomTkinter
+    ctk.set_appearance_mode("light")
+    ctk.set_default_color_theme("blue")
+
+    # Crear y ejecutar el lanzador
+    launcher = TrainingLauncher()
+    launcher.run()
+
+
+if __name__ == "__main__":
+    main()

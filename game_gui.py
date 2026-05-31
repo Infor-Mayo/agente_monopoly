@@ -5,10 +5,11 @@ Interfaz gráfica para el juego Monopoly
 
 import customtkinter as ctk
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 import random
 from monopoly_game import MonopolyGame, Player, Property, PropertyType
 from game_data import BOARD_PROPERTIES, PROPERTY_COLORS
+from game.board_renderer import BoardRenderer
 
 # Intentar importar modelos de agentes RL
 try:
@@ -17,6 +18,14 @@ try:
 except ImportError:
     RL_AGENT_AVAILABLE = False
     print("Advertencia: No se pudieron cargar los modelos de agentes RL")
+
+# Intentar importar visualizador de entrenamiento
+try:
+    from game.training_visualizer import TrainingVisualizer
+    TRAINING_AVAILABLE = True
+except ImportError:
+    TRAINING_AVAILABLE = False
+    print("Advertencia: No se pudo cargar el visualizador de entrenamiento")
 
 # Configurar tema de CustomTkinter
 ctk.set_appearance_mode("light")  # Modes: "System" (standard), "Dark", "Light"
@@ -32,10 +41,11 @@ class MonopolyGUI:
         self.root.configure(fg_color="#2E8B57")
 
         self.game = MonopolyGame()
-        self.board_size = 850  # Tablero más grande: 850x850
+        self.board_size = 750
         self.last_dice_roll = (0, 0)
-        self.animate_dice = True  # Opción para activar/desactivar animación de dados
-        self.animation_speed = 200  # Velocidad de movimiento (ms por casilla)
+        self.animate_dice = True
+        self.animation_speed = 200
+        self.training_visualization_enabled = False
         self.setup_ui()
 
     def setup_ui(self):
@@ -54,13 +64,15 @@ class MonopolyGUI:
             self.board_frame,
             width=self.board_size,
             height=self.board_size,
-            bg="#F0F8FF"
+            bg="#2E8B57"
         )
         self.board_canvas.pack(padx=5, pady=5)
+        self.renderer = BoardRenderer(self.board_canvas, self.board_size)
 
         # Frame de controles (derecha)
-        control_frame = tk.Frame(main_frame, bg="#2E8B57")
-        control_frame.pack(side=tk.RIGHT, fill=tk.Y)
+        self.control_frame = tk.Frame(main_frame, bg="#2E8B57")
+        self.control_frame.pack(side=tk.RIGHT, fill=tk.Y)
+        control_frame = self.control_frame
 
         # Panel de información del juego
         self.setup_game_info_panel(control_frame)
@@ -189,6 +201,18 @@ class MonopolyGUI:
         )
         self.options_button.pack(pady=5, padx=10, fill=tk.X)
 
+        # Botón de Entrenamiento de Agentes (solo si está disponible)
+        if TRAINING_AVAILABLE:
+            self.training_button = ctk.CTkButton(
+                control_frame,
+                text="🤖 Entrenar Agentes",
+                command=self.launch_training_visualizer,
+                fg_color="#2196F3",
+                hover_color="#1976D2",
+                font=ctk.CTkFont(size=12, weight="bold")
+            )
+            self.training_button.pack(pady=5, padx=10, fill=tk.X)
+
     def setup_players_panel(self, parent):
         """Configura el panel de información de jugadores"""
         self.players_frame = tk.LabelFrame(
@@ -213,437 +237,33 @@ class MonopolyGUI:
         scrollbar.pack(side="right", fill="y")
 
     def draw_board(self):
-        """Dibuja el tablero del Monopoly"""
-        self.board_canvas.delete("all")
-
-        # ✅ PRINCIPIO: Definir dimensiones exactas del tablero
-        # Tablero total: 750x750 con margen de 10px
-        CANVAS_SIZE = self.board_size
-        MARGIN = 10
-        BOARD_SIZE = CANVAS_SIZE - (2 * MARGIN)  # 730px disponibles
-
-        # ✅ PRINCIPIO: Dividir el tablero en proporciones exactas
-        # Esquinas: 15% del tablero cada una
-        # Lados: 85% dividido entre 9 casillas
-        CORNER_PERCENT = 0.15
-        CORNER_SIZE = int(BOARD_SIZE * CORNER_PERCENT)  # 109px
-
-        # Espacio restante para las 9 casillas de cada lado
-        SIDE_SPACE = BOARD_SIZE - (2 * CORNER_SIZE)  # 512px
-        PROPERTY_WIDTH = SIDE_SPACE / 9  # 56.89px exacto por casilla
-
-        # Guardar para uso en otros métodos
+        self.renderer.draw_board()
+        p = self.renderer.params
         self.board_params = {
-            'canvas_size': CANVAS_SIZE,
-            'margin': MARGIN,
-            'board_size': BOARD_SIZE,
-            'corner_size': CORNER_SIZE,
-            'property_width': PROPERTY_WIDTH
+            'canvas_size': p['margin'] * 2 + p['board'],
+            'margin': p['margin'],
+            'board_size': p['board'],
+            'corner_size': p['corner'],
+            'property_width': p['pw']
         }
+        self._draw_owner_indicators()
 
-        # Dibujar borde del tablero
-        self.board_canvas.create_rectangle(
-            MARGIN, MARGIN,
-            MARGIN + BOARD_SIZE, MARGIN + BOARD_SIZE,
-            outline="black", width=3, fill="#F5F5DC"
-        )
-
-        # Dibujar casillas con fórmulas matemáticas
-        self.draw_board_squares_precise()
-
-        # Dibujar centro del tablero
-        center_x = MARGIN + BOARD_SIZE // 2
-        center_y = MARGIN + BOARD_SIZE // 2
-        center_size = 200
-
-        self.board_canvas.create_rectangle(
-            center_x - center_size//2, center_y - center_size//2,
-            center_x + center_size//2, center_y + center_size//2,
-            fill="#FFD700", outline="black", width=2
-        )
-
-        self.board_canvas.create_text(
-            center_x, center_y - 20,
-            text="MONOPOLY",
-            font=("Arial", 24, "bold"),
-            fill="red"
-        )
-
-        self.board_canvas.create_text(
-            center_x, center_y + 20,
-            text="¡El juego de la fortuna!",
-            font=("Arial", 12),
-            fill="black"
-        )
-
-    def draw_board_squares_precise(self):
-        """Dibuja las casillas del tablero usando fórmulas matemáticas exactas - SIN SOLAPAMIENTO"""
-
-        params = self.board_params
-        M = params['margin']
-        B = params['board_size']
-        C = params['corner_size']
-        P = params['property_width']
-
-        # ✅ PRINCIPIO: Cada casilla tiene coordenadas calculadas con fórmula
-        for position in range(40):
-            # Calcular coordenadas exactas según la posición
-            if position == 0:  # SALIDA - Esquina inferior derecha
-                x, y, w, h = M + B - C, M + B - C, C, C
-
-            elif 1 <= position <= 9:  # LADO INFERIOR (derecha a izquierda)
-                # FÓRMULA: x = margen + esquina_izq + (9-pos)*ancho_propiedad
-                x = M + C + (9 - position) * P
-                y = M + B - C
-                w, h = P, C
-
-            elif position == 10:  # CÁRCEL - Esquina inferior izquierda
-                x, y, w, h = M, M + B - C, C, C
-
-            elif 11 <= position <= 19:  # LADO IZQUIERDO (abajo a arriba)
-                # FÓRMULA: y = margen + esquina_sup + (9-(pos-10))*ancho_propiedad
-                x = M
-                y = M + C + (9 - (position - 10)) * P
-                w, h = C, P
-
-            elif position == 20:  # PARKING - Esquina superior izquierda
-                x, y, w, h = M, M, C, C
-
-            elif 21 <= position <= 29:  # LADO SUPERIOR (izquierda a derecha)
-                # FÓRMULA CORREGIDA: Mover una posición a la izquierda (restar 1)
-                # Cambiado de (position - 20) a (position - 21)
-                x = M + C + (position - 21) * P
-                y = M
-                w, h = P, C
-
-            elif position == 30:  # IR A CÁRCEL - Esquina superior derecha
-                x, y, w, h = M + B - C, M, C, C
-
-            elif 31 <= position <= 39:  # LADO DERECHO (arriba a abajo)
-                # FÓRMULA CORREGIDA: Mover una posición hacia arriba (restar 1)
-                x = M + B - C
-                # Cambiado de (position - 30) a (position - 31)
-                y = M + C + (position - 31) * P
-                w, h = C, P
-
-            else:
-                continue
-
-            # Dibujar la casilla con las coordenadas exactas
-            self.draw_single_square(position, x, y, w, h)
-
-    def draw_single_square(self, position, x, y, w, h):
-        """Dibuja una casilla individual con su contenido"""
-
-        # Obtener datos de la casilla
-        if position not in BOARD_PROPERTIES:
-            return
-
-        square_data = BOARD_PROPERTIES[position]
-        name = square_data["name"]
-        square_type = square_data["type"]
-
-        # Determinar color según el tipo
-        if square_type == "street":
-            color = PROPERTY_COLORS.get(
-                square_data.get("color", "white"), "#FFFFFF")
-        elif square_type == "railroad":
-            color = "#D3D3D3"  # Gris claro para ferrocarriles
-        elif square_type == "utility":
-            color = "#E0F2F1"  # Azul muy claro para servicios públicos
-        elif square_type == "chance":
-            color = "#FF6347"
-        elif square_type == "community_chest":
-            color = "#87CEEB"
-        elif square_type == "tax":
-            color = "#FFD700"
-        else:
-            color = "#90EE90"
-
-        # Crear rectángulo base (fondo blanco)
-        self.board_canvas.create_rectangle(
-            x, y, x + w, y + h,
-            fill="white", outline="black", width=2,
-            tags=f"square_{position}"
-        )
-
-        # Agregar barra de color para propiedades
-        if square_type == "street":
-            color_bar = 15  # Aumentado de 12 a 15 para mejor visibilidad
-
-            if 1 <= position <= 9:  # Lado inferior - barra superior
-                self.board_canvas.create_rectangle(
-                    x, y, x + w, y + color_bar,
-                    fill=color, outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 11 <= position <= 19:  # Lado izquierdo - barra derecha
-                self.board_canvas.create_rectangle(
-                    x + w - color_bar, y, x + w, y + h,
-                    fill=color, outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 21 <= position <= 29:  # Lado superior - barra inferior
-                self.board_canvas.create_rectangle(
-                    x, y + h - color_bar, x + w, y + h,
-                    fill=color, outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 31 <= position <= 39:  # Lado derecho - barra izquierda
-                self.board_canvas.create_rectangle(
-                    x, y, x + color_bar, y + h,
-                    fill=color, outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-
-        elif square_type == "railroad":
-            # Ferrocarriles con fondo gris y icono de tren
-            color_bar = 20
-            if 1 <= position <= 9:
-                self.board_canvas.create_rectangle(
-                    x, y, x + w, y + color_bar,
-                    fill="#2C3E50", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 11 <= position <= 19:
-                self.board_canvas.create_rectangle(
-                    x + w - color_bar, y, x + w, y + h,
-                    fill="#2C3E50", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 21 <= position <= 29:
-                self.board_canvas.create_rectangle(
-                    x, y + h - color_bar, x + w, y + h,
-                    fill="#2C3E50", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 31 <= position <= 39:
-                self.board_canvas.create_rectangle(
-                    x, y, x + color_bar, y + h,
-                    fill="#2C3E50", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-        
-        elif square_type == "utility":
-            # Servicios públicos con icono
-            color_bar = 20
-            if 1 <= position <= 9:
-                self.board_canvas.create_rectangle(
-                    x, y, x + w, y + color_bar,
-                    fill="#00838F", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 11 <= position <= 19:
-                self.board_canvas.create_rectangle(
-                    x + w - color_bar, y, x + w, y + h,
-                    fill="#00838F", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 21 <= position <= 29:
-                self.board_canvas.create_rectangle(
-                    x, y + h - color_bar, x + w, y + h,
-                    fill="#00838F", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-            elif 31 <= position <= 39:
-                self.board_canvas.create_rectangle(
-                    x, y, x + color_bar, y + h,
-                    fill="#00838F", outline="black", width=1,
-                    tags=f"colorbar_{position}"
-                )
-
-        elif square_type in ["chance", "community_chest", "tax"]:
-            # Llenar toda la casilla con color
-            self.board_canvas.create_rectangle(
-                x, y, x + w, y + h,
-                fill=color, outline="black", width=2,
-                tags=f"square_{position}"
-            )
-
-        elif position in [0, 10, 20, 30]:
-            # Esquinas con borde grueso
-            self.board_canvas.create_rectangle(
-                x, y, x + w, y + h,
-                fill=color, outline="black", width=3,
-                tags=f"square_{position}"
-            )
-
-        # Dibujar texto
-        display_text = self.format_property_name(name, w, h)
-        text_x = x + w / 2
-        text_y = y + h / 2
-
-        # Ajustar posición del texto si hay barra de color
-        if square_type == "street":
-            color_bar = 15
-            if 1 <= position <= 9:
-                text_y = y + color_bar + (h - color_bar) / 2
-            elif 11 <= position <= 19:
-                text_x = x + (w - color_bar) / 2
-            elif 21 <= position <= 29:
-                text_y = y + (h - color_bar) / 2
-            elif 31 <= position <= 39:
-                text_x = x + color_bar + (w - color_bar) / 2
-        elif square_type in ["railroad", "utility"]:
-            color_bar = 20
-            if 1 <= position <= 9:
-                text_y = y + color_bar + (h - color_bar) / 2
-            elif 11 <= position <= 19:
-                text_x = x + (w - color_bar) / 2
-            elif 21 <= position <= 29:
-                text_y = y + (h - color_bar) / 2
-            elif 31 <= position <= 39:
-                text_x = x + color_bar + (w - color_bar) / 2
-
-        # Tamaño de fuente (mejorado para mejor legibilidad)
-        font_size = min(9, max(6, int(min(w, h) / 12)))
-
-        # Rotar texto según posición
-        if 1 <= position <= 9:
-            angle = 180
-            text_width = w - 4
-        elif 11 <= position <= 19:
-            angle = 270
-            text_width = h - 4
-        elif 21 <= position <= 29:
-            angle = 0
-            text_width = w - 4
-        elif 31 <= position <= 39:
-            angle = 90
-            text_width = h - 4
-        else:
-            angle = 0
-            text_width = min(w, h) - 4
-
-        self.board_canvas.create_text(
-            text_x, text_y, text=display_text,
-            font=("Arial", font_size, "bold"),
-            width=text_width, justify=tk.CENTER, angle=angle,
-            tags=f"text_{position}"
-        )
-
-        # Agregar precio si es propiedad comprable
-        if square_type in ["street", "railroad", "utility"] and "price" in square_data:
-            price_text = f"${square_data['price']}"
-
-            if 1 <= position <= 9:
-                price_x, price_y = x + w / 2, y + h - 10
-                price_angle = 180
-            elif 11 <= position <= 19:
-                price_x, price_y = x + w - 10, y + h / 2
-                price_angle = 270
-            elif 21 <= position <= 29:
-                price_x, price_y = x + w / 2, y + 10
-                price_angle = 0
-            elif 31 <= position <= 39:
-                price_x, price_y = x + 10, y + h / 2
-                price_angle = 90
-            else:
-                return
-
-            self.board_canvas.create_text(
-                price_x, price_y, text=price_text,
-                font=("Arial", 6), fill="black", angle=price_angle,
-                tags=f"price_{position}"
-            )
-
-        # Agregar indicador de propietario si la propiedad tiene dueño
-        if square_type in ["street", "railroad", "utility"]:
-            property_obj = self.game.get_property_at_position(position)
-            if property_obj and property_obj.owner:
-                # Dibujar círculo pequeño con el color del propietario
-                owner_color = property_obj.owner.color
-                circle_size = 8
-
-                if 1 <= position <= 9:
-                    cx, cy = x + w / 2, y + h - 20
-                elif 11 <= position <= 19:
-                    cx, cy = x + w - 20, y + h / 2
-                elif 21 <= position <= 29:
-                    cx, cy = x + w / 2, y + 20
-                elif 31 <= position <= 39:
-                    cx, cy = x + 20, y + h / 2
-                else:
-                    cx, cy = x + w / 2, y + h / 2
-
-                self.board_canvas.create_oval(
-                    cx - circle_size, cy - circle_size,
-                    cx + circle_size, cy + circle_size,
-                    fill=owner_color, outline="white", width=2,
-                    tags=f"owner_{position}"
-                )
-
-    def format_property_name(self, name, width, height):
-        """Formatea el nombre de la propiedad para que quepa en la casilla"""
-
-        # Nombres especiales cortos
-        special_names = {
-            "SALIDA": "SALIDA\n$200",
-            "CÁRCEL / DE VISITA": "CÁRCEL\nVISITA",
-            "PARKING GRATUITO": "PARKING\nGRATUITO",
-            "IR A LA CÁRCEL": "IR A LA\nCÁRCEL",
-            "Impuesto sobre la Renta": "IMPUESTO\nRENTA\n$200",
-            "Impuesto de Lujo": "IMPUESTO\nLUJO\n$100",
-            "Compañía Eléctrica": "COMPAÑÍA\nELÉCTRICA",
-            "Compañía de Agua": "COMPAÑÍA\nDE AGUA",
-            "Caja de Comunidad": "CAJA DE\nCOMUNIDAD",
-            "Suerte": "SUERTE"
-        }
-
-        if name in special_names:
-            return special_names[name]
-
-        # Abreviaciones específicas para propiedades
-        property_abbreviations = {
-            "Avenida Mediterráneo": "AVENIDA\nMEDITERRÁNEO",
-            "Avenida Báltico": "AVENIDA\nBÁLTICO",
-            "Avenida Oriental": "AVENIDA\nORIENTAL",
-            "Avenida Vermont": "AVENIDA\nVERMONT",
-            "Avenida Connecticut": "AVENIDA\nCONNECTICUT",
-            "Avenida San Carlos": "AVENIDA\nSAN CARLOS",
-            "Avenida Estados": "AVENIDA\nESTADOS",
-            "Avenida Virginia": "AVENIDA\nVIRGINIA",
-            "Avenida Santiago": "AVENIDA\nSANTIAGO",
-            "Avenida Tennessee": "AVENIDA\nTENNESSEE",
-            "Avenida Nueva York": "AVENIDA\nNUEVA YORK",
-            "Avenida Kentucky": "AVENIDA\nKENTUCKY",
-            "Avenida Indiana": "AVENIDA\nINDIANA",
-            "Avenida Illinois": "AVENIDA\nILLINOIS",
-            "Avenida Atlántico": "AVENIDA\nATLÁNTICO",
-            "Avenida Ventnor": "AVENIDA\nVENTNOR",
-            "Avenida Marvin Gardens": "MARVIN\nGARDENS",
-            "Avenida Pacífico": "AVENIDA\nPACÍFICO",
-            "Avenida Carolina del Norte": "CAROLINA\nDEL NORTE",
-            "Avenida Pennsylvania": "AVENIDA\nPENNSYLVANIA",
-            "Ferrocarril Reading": "FERROCARRIL\nREADING",
-            "Ferrocarril Pennsylvania": "FERROCARRIL\nPENNSYLVANIA",
-            "Ferrocarril B&O": "FERROCARRIL\nB&O",
-            "Ferrocarril Short Line": "FERROCARRIL\nSHORT LINE",
-            "Park Place": "PARK\nPLACE",
-            "Boardwalk": "BOARDWALK"
-        }
-
-        if name in property_abbreviations:
-            return property_abbreviations[name]
-
-        # Para nombres no definidos, formato automático
-        if len(name) > 12:
-            words = name.split()
-            if len(words) >= 2:
-                return f"{words[0]}\n{' '.join(words[1:])}"
-
-        return name.upper()
+    def _draw_owner_indicators(self):
+        for pos, prop in self.game.properties.items():
+            if prop.owner:
+                self.renderer.draw_owner_indicator(pos, prop.owner.color)
 
     def setup_players(self):
         """Configura los jugadores del juego con interfaz mejorada"""
         # Crear ventana de diálogo personalizada
         dialog = ctk.CTkToplevel(self.root)
         dialog.title("⚽ Configuración de Jugadores y Agentes")
-        dialog.geometry("700x600")  # Aumentado para acomodar mejor los controles
+        # Aumentado para acomodar mejor los controles
+        dialog.geometry("700x600")
         dialog.configure(fg_color="#2E8B57")
         dialog.transient(self.root)
         dialog.grab_set()
-            
+
         # Título
         title_label = ctk.CTkLabel(
             dialog,
@@ -652,22 +272,22 @@ class MonopolyGUI:
             text_color="white"
         )
         title_label.pack(pady=20)
-            
+
         # Frame para número de jugadores
         num_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
         num_frame.pack(pady=10, padx=30, fill="x")
-            
+
         ctk.CTkLabel(
             num_frame,
-            text="Número de jugadores (2-6):",
+            text="Número de jugadores (2-10):",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color="white"
         ).pack(side="left", padx=20, pady=10)
-            
+
         num_players_var = tk.IntVar(value=2)
         num_spinbox = ctk.CTkOptionMenu(
             num_frame,
-            values=["2", "3", "4", "5", "6"],
+            values=["2", "3", "4", "5", "6", "7", "8", "9", "10"],
             variable=num_players_var,
             fg_color="#4CAF50",
             button_color="#45a049",
@@ -675,7 +295,7 @@ class MonopolyGUI:
             width=100
         )
         num_spinbox.pack(side="right", padx=20, pady=10)
-            
+
         # Frame para nombres de jugadores
         names_frame = ctk.CTkScrollableFrame(
             dialog,
@@ -683,29 +303,37 @@ class MonopolyGUI:
             height=300  # Aumentado para mejor visualización
         )
         names_frame.pack(pady=10, padx=30, fill="both", expand=True)
-            
+
         player_entries = []
         player_type_vars = []  # Para seleccionar humano/agente
         colors = ["red", "blue", "green", "yellow", "purple", "orange"]
-        color_names = ["Rojo 🔴", "Azul 🔵", "Verde 🟢", "Amarillo 🟡", "Púrpura 🟣", "Naranja 🟠"]
-            
+        color_names = ["Rojo 🔴", "Azul 🔵", "Verde 🟢",
+                       "Amarillo 🟡", "Púrpura 🟣", "Naranja 🟠"]
+
         # Tipos de jugador disponibles
         player_types = ["Humano", "Agente Simple", "Agente RL"]
-            
-        for i in range(6):
+
+        # Colores y nombres extendidos para más jugadores
+        extended_colors = colors + ["pink", "brown", "cyan", "magenta"]
+        extended_color_names = color_names + \
+            ["Rosa 🩷", "Marrón 🟤", "Celeste 🩵", "Magenta 🟣"]
+
+        for i in range(10):  # Aumentado a 10 jugadores
             player_frame = ctk.CTkFrame(names_frame, fg_color="#2d7a56")
-            player_frame.pack(pady=8, padx=10, fill="x")  # Aumentado pady para mejor espaciado
-                
+            # Aumentado pady para mejor espaciado
+            player_frame.pack(pady=8, padx=10, fill="x")
+
             # Color y nombre
             color_label = ctk.CTkLabel(
                 player_frame,
-                text=color_names[i],
+                text=extended_color_names[i] if i < len(
+                    extended_color_names) else f"Color {i+1}",
                 font=ctk.CTkFont(size=12, weight="bold"),
                 text_color="white",
                 width=120
             )
             color_label.pack(side="left", padx=10, pady=8)
-                
+
             entry = ctk.CTkEntry(
                 player_frame,
                 placeholder_text=f"Jugador {i+1}",
@@ -714,7 +342,7 @@ class MonopolyGUI:
             )
             entry.pack(side="left", padx=10, pady=8)
             player_entries.append(entry)
-                
+
             # Tipo de jugador (Humano/Agente)
             type_var = tk.StringVar(value="Humano")
             type_combo = ctk.CTkComboBox(
@@ -727,7 +355,7 @@ class MonopolyGUI:
             )
             type_combo.pack(side="right", padx=10, pady=8)
             player_type_vars.append(type_var)
-            
+
         # Checkbox para animación de dados
         anim_var = tk.BooleanVar(value=self.animate_dice)
         anim_check = ctk.CTkCheckBox(
@@ -740,56 +368,75 @@ class MonopolyGUI:
             hover_color="#45a049"
         )
         anim_check.pack(pady=10)
-            
+
         # Frame para botones
         button_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
         button_frame.pack(pady=15)
-            
+
         def on_start():
             num = int(num_players_var.get())
             self.game.players = []
-                
+
             for i in range(num):
                 name = player_entries[i].get().strip()
                 if not name:
                     name = f"Jugador {i+1}"
-                    
+
                 # Determinar tipo de jugador
                 player_type = player_type_vars[i].get()
                 is_human = player_type == "Humano"
                 is_rl_agent = player_type == "Agente RL"
-                    
-                player = Player(name=name, color=colors[i], is_human=is_human)
-                    
-                # Si es agente RL, cargar modelo
+
+                # Usar colores extendidos
+                player_color = extended_colors[i] if i < len(
+                    extended_colors) else f"color{i}"
+                player = Player(name=name, color=player_color,
+                                is_human=is_human)
+
                 if is_rl_agent:
                     try:
                         from models import MonopolyAgent
-                        # Crear agente RL (esto sería mejorado en una implementación completa)
+                        rl_agent = MonopolyAgent(state_size=8, action_size=10)
+                        model_file = None
+                        color_map = {
+                            "red": "trained_agent_Agente_RL_Red.pth",
+                            "blue": "trained_agent_Agente_RL_Blue.pth",
+                            "green": "trained_agent_Agente_RL_Green.pth",
+                        }
+                        if player_color in color_map:
+                            model_file = color_map[player_color]
+                        import os
+                        if model_file and os.path.exists(model_file):
+                            rl_agent.load_model(model_file)
+                        elif os.path.exists("example_monopoly_agent.pth"):
+                            rl_agent.load_model("example_monopoly_agent.pth")
+                        player.rl_agent_model = rl_agent
                         player.is_rl_agent = True
-                    except ImportError:
-                        messagebox.showwarning("Advertencia", f"No se pudo cargar el agente RL para {name}")
-                        player.is_human = True  # Fallback a humano
-                    
+                    except Exception as e:
+                        messagebox.showwarning(
+                            "Advertencia", f"No se pudo cargar el agente RL para {name}: {e}")
+                        player.is_human = True
+
                 self.game.players.append(player)
-                
+
             self.animate_dice = anim_var.get()
             self.game.game_started = True
             self.update_players_display()
+            self.draw_players_on_board()
             self.update_turn_display()
-                
+
             # Habilitar controles
             self.roll_button.configure(state="normal")
             self.setup_button.configure(state="disabled")
             self.build_button.configure(state="normal")
             self.mortgage_button.configure(state="normal")
             self.trade_button.configure(state="normal")
-                
+
             dialog.destroy()
-            
+
         def on_cancel():
             dialog.destroy()
-            
+
         start_button = ctk.CTkButton(
             button_frame,
             text="▶️ Iniciar Juego",
@@ -801,7 +448,7 @@ class MonopolyGUI:
             height=40
         )
         start_button.pack(side="left", padx=10)
-            
+
         cancel_button = ctk.CTkButton(
             button_frame,
             text="❌ Cancelar",
@@ -813,83 +460,95 @@ class MonopolyGUI:
             height=40
         )
         cancel_button.pack(side="right", padx=10)
-            
+
         dialog.wait_window()
 
     def update_players_display(self):
-        """Actualiza la visualización de los jugadores"""
-        # Limpiar frame de jugadores
-        for widget in self.scrollable_frame.winfo_children():
-            widget.destroy()
+        """Actualiza la visualización de los jugadores (update in-place, sin recrear widgets)"""
+        if not hasattr(self, '_player_widgets'):
+            self._player_widgets = []
+
+        widgets = self._player_widgets
+
+        # Agregar o quitar filas según cantidad de jugadores
+        while len(widgets) < len(self.game.players):
+            pw = {'active': True}
+            pw['frame'] = tk.Frame(self.scrollable_frame, relief=tk.RAISED)
+            pw['frame'].pack(fill=tk.X, pady=3, padx=5)
+
+            pw['name'] = tk.Label(pw['frame'], font=("Arial", 11, "bold"))
+            pw['name'].pack()
+
+            pw['money'] = tk.Label(pw['frame'], font=("Arial", 10, "bold"))
+            pw['money'].pack()
+
+            pw['pos'] = tk.Label(pw['frame'], font=("Arial", 9))
+            pw['pos'].pack()
+
+            pw['props'] = tk.Label(pw['frame'], font=("Arial", 9))
+            pw['mono'] = tk.Label(pw['frame'], font=("Arial", 9, "bold"))
+            pw['jail'] = tk.Label(pw['frame'], font=("Arial", 9, "bold"))
+            pw['card'] = tk.Label(pw['frame'], font=("Arial", 8))
+            pw['bankrupt'] = tk.Label(pw['frame'], font=("Arial", 10, "bold"))
+            widgets.append(pw)
+
+        while len(widgets) > len(self.game.players):
+            pw = widgets.pop()
+            pw['frame'].destroy()
 
         for i, player in enumerate(self.game.players):
-            # Color de fondo más oscuro si es el turno actual
+            pw = widgets[i]
             is_current = i == self.game.current_player_index
-            bg_color = player.color if not is_current else self.darken_color(
-                player.color)
+            bg_color = player.color if not is_current else self.darken_color(player.color)
+            bd = 3 if is_current else 2
 
-            player_frame = tk.Frame(
-                self.scrollable_frame, bg=bg_color, relief=tk.RAISED, bd=3 if is_current else 2)
-            player_frame.pack(fill=tk.X, pady=3, padx=5)
-
-            # Indicador de turno
+            pw['frame'].configure(bg=bg_color, bd=bd)
             turn_indicator = "► " if is_current else "  "
+            pw['name'].configure(text=turn_indicator + player.name, bg=bg_color, fg="white")
 
-            name_label = tk.Label(player_frame, text=turn_indicator + player.name,
-                                  bg=bg_color, fg="white", font=("Arial", 11, "bold"))
-            name_label.pack()
-
-            # Dinero con color según cantidad
             money_color = "#00FF00" if player.money > 500 else "#FFD700" if player.money > 200 else "#FF6B6B"
-            money_label = tk.Label(player_frame, text=f"💰 Dinero: ${player.money}",
-                                   bg=bg_color, fg=money_color, font=("Arial", 10, "bold"))
-            money_label.pack()
+            pw['money'].configure(text=f"💰 Dinero: ${player.money}", bg=bg_color, fg=money_color)
 
-            # Posición
-            pos_name = BOARD_PROPERTIES.get(player.position, {}).get(
-                "name", f"Casilla {player.position}")
-            pos_label = tk.Label(player_frame, text=f"📍 {pos_name}",
-                                 bg=bg_color, fg="white", font=("Arial", 9))
-            pos_label.pack()
+            pos_name = BOARD_PROPERTIES.get(player.position, {}).get("name", f"Casilla {player.position}")
+            pw['pos'].configure(text=f"📍 {pos_name}", bg=bg_color, fg="white")
 
-            # Mostrar propiedades del jugador
             if player.properties:
                 props_text = f"🏠 Propiedades: {len(player.properties)}"
                 total_houses = sum(p.houses for p in player.properties)
                 if total_houses > 0:
                     props_text += f" | 🏘️ Casas/Hoteles: {total_houses}"
-
-                props_label = tk.Label(player_frame, text=props_text,
-                                       bg=bg_color, fg="white", font=("Arial", 9))
-                props_label.pack()
-
-                # Mostrar grupos de monopolio
+                pw['props'].configure(text=props_text, bg=bg_color, fg="white")
+                pw['props'].pack()
                 monopolies = set()
                 for prop in player.properties:
                     if prop.color_group != "none" and self.game.owns_color_group(player, prop.color_group):
                         monopolies.add(prop.color_group)
-
                 if monopolies:
-                    mono_label = tk.Label(player_frame, text=f"⭐ Monopolios: {len(monopolies)}",
-                                          bg=bg_color, fg="#FFD700", font=("Arial", 9, "bold"))
-                    mono_label.pack()
+                    pw['mono'].configure(text=f"⭐ Monopolios: {len(monopolies)}", bg=bg_color, fg="#FFD700")
+                    pw['mono'].pack()
+                else:
+                    pw['mono'].pack_forget()
+            else:
+                pw['props'].pack_forget()
+                pw['mono'].pack_forget()
 
-            # Estado especial
             if player.in_jail:
-                jail_label = tk.Label(player_frame, text=f"🔒 EN CÁRCEL (Turno {player.jail_turns}/3)",
-                                      bg="#FF0000", fg="white", font=("Arial", 9, "bold"))
-                jail_label.pack(fill=tk.X)
+                pw['jail'].configure(text=f"🔒 EN CÁRCEL (Turno {player.jail_turns}/3)", bg="#FF0000", fg="white")
+                pw['jail'].pack(fill=tk.X)
+            else:
+                pw['jail'].pack_forget()
 
             if player.get_out_of_jail_cards > 0:
-                card_label = tk.Label(player_frame, text=f"🎫 Cartas de salir: {player.get_out_of_jail_cards}",
-                                      bg=bg_color, fg="#FFD700", font=("Arial", 8))
-                card_label.pack()
+                pw['card'].configure(text=f"🎫 Cartas de salir: {player.get_out_of_jail_cards}", bg=bg_color, fg="#FFD700")
+                pw['card'].pack()
+            else:
+                pw['card'].pack_forget()
 
-            # Indicador si está en bancarrota
             if player.bankrupt:
-                bankrupt_label = tk.Label(player_frame, text="💀 ¡BANCARROTA!",
-                                          bg="#8B0000", fg="white", font=("Arial", 10, "bold"))
-                bankrupt_label.pack(fill=tk.X)
+                pw['bankrupt'].configure(text="💀 ¡BANCARROTA!", bg="#8B0000", fg="white")
+                pw['bankrupt'].pack(fill=tk.X)
+            else:
+                pw['bankrupt'].pack_forget()
 
     def darken_color(self, color: str) -> str:
         """Oscurece un color para el efecto de turno actual"""
@@ -914,15 +573,15 @@ class MonopolyGUI:
     def roll_dice(self):
         """Lanza los dados y mueve al jugador"""
         current_player = self.game.players[self.game.current_player_index]
-        
+
         # Si es un agente, jugar automáticamente
         if not current_player.is_human:
             self.roll_dice_for_agent(current_player)
             return
-        
+
         # Deshabilitar botones durante la animación
         self.roll_button.configure(state="disabled")
-        
+
         if self.animate_dice:
             # Animación de dados
             self.animate_dice_roll(current_player)
@@ -931,39 +590,39 @@ class MonopolyGUI:
             dice1 = random.randint(1, 6)
             dice2 = random.randint(1, 6)
             self.process_dice_result(current_player, dice1, dice2)
-    
+
     def roll_dice_for_agent(self, player):
-        """Lanza dados automáticamente para un agente"""
-        # Si es un agente RL y los modelos están disponibles, usar modelo
-        if player.is_rl_agent and RL_AGENT_AVAILABLE:
+        if hasattr(player, 'rl_agent_model') and player.rl_agent_model and RL_AGENT_AVAILABLE:
             try:
-                # Crear representación del estado (esto sería mejorado en una implementación completa)
-                state = self._get_state_for_agent(player)
-                # En una implementación real, aquí se usaría el modelo para tomar decisiones
-                # Por ahora, solo lanzamos dados como ejemplo
-                pass
+                state = player.rl_agent_model.get_state_representation(self.game, player)
+                action, _ = player.rl_agent_model.select_action(state)
             except Exception as e:
                 print(f"Error usando agente RL: {e}")
-        
-        # Para agentes simples o si hay error con RL, lanzar dados directamente
+
         dice1 = random.randint(1, 6)
         dice2 = random.randint(1, 6)
-        
-        # Mostrar resultado en la interfaz
+
         is_doubles = dice1 == dice2
         self.dice_label.configure(
-            text=f"🎲 Dados: {dice1} + {dice2} = {dice1 + dice2}" + (" (¡DOBLES!)" if is_doubles else ""))
-        
-        # Deshabilitar botón durante el movimiento
+            text=f"Dados: {dice1} + {dice2} = {dice1 + dice2}" + (" (DOBLES!)" if is_doubles else ""))
+
         self.roll_button.configure(state="disabled")
-        
-        # Procesar resultado
         self.process_dice_result(player, dice1, dice2)
-    
+
+        if not player.is_human:
+            self.root.after(1000, self.end_turn_for_agent)
+
+    def end_turn_for_agent(self):
+        """Termina el turno automáticamente para un agente"""
+        # Verificar si el botón de terminar turno está habilitado
+        if self.end_turn_button.cget("state") == "normal":
+            self.end_turn()
+
     def _get_state_for_agent(self, player):
-        """Obtiene la representación del estado para un agente"""
-        # Esta es una implementación básica, en una versión completa se conectaría con el modelo
+        if hasattr(player, 'rl_agent_model') and player.rl_agent_model:
+            return player.rl_agent_model.get_state_representation(self.game, player)
         if RL_AGENT_AVAILABLE:
+            from models import MonopolyAgent
             agent = MonopolyAgent(state_size=8, action_size=10)
             return agent.get_state_representation(self.game, player)
         return None
@@ -1082,22 +741,72 @@ class MonopolyGUI:
             self.process_special_square(player, position)
 
     def offer_property_purchase(self, player: Player, property_obj: Property):
-        """Ofrece la compra de una propiedad al jugador"""
-        if not self.game.can_buy_property(player, property_obj.position):
+        if property_obj.owner is not None:
             return
 
-        message = (f"¿Quieres comprar {property_obj.name}?\n"
-                   f"Precio: ${property_obj.price}\n"
-                   f"Tu dinero: ${player.money}")
-
-        result = messagebox.askyesno("Comprar Propiedad", message)
-
-        if result:
-            if self.game.buy_property(player, property_obj.position):
-                messagebox.showinfo("¡Compra exitosa!",
-                                    f"{player.name} compró {property_obj.name} por ${property_obj.price}")
+        if not player.is_human:
+            should_buy = player.money >= property_obj.price + 50
+            if hasattr(player, 'rl_agent_model') and player.rl_agent_model:
+                try:
+                    state = player.rl_agent_model.get_state_representation(self.game, player)
+                    action, _ = player.rl_agent_model.select_action(state)
+                    should_buy = action % 2 == 0 and player.money >= property_obj.price
+                except Exception:
+                    pass
+            if should_buy and self.game.can_buy_property(player, property_obj.position):
+                if self.game.buy_property(player, property_obj.position):
+                    self.update_players_display()
+                    self._draw_owner_indicators()
             else:
-                messagebox.showerror("Error", "No se pudo completar la compra")
+                self._start_auction(property_obj)
+            return
+
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("💰 Comprar Propiedad")
+        dialog.geometry("450x350")
+        dialog.configure(fg_color="#2E8B57")
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        ctk.CTkLabel(dialog, text="🏠 Propiedad Disponible",
+                     font=ctk.CTkFont(size=20, weight="bold"),
+                     text_color="white").pack(pady=15)
+        frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+        frame.pack(pady=10, padx=20, fill="both", expand=True)
+        ctk.CTkLabel(frame, text=property_obj.name,
+                     font=ctk.CTkFont(size=16, weight="bold"),
+                     text_color="#FFD700").pack(pady=10)
+        ctk.CTkLabel(frame, text=f"Precio: ${property_obj.price}",
+                     font=ctk.CTkFont(size=14), text_color="white").pack(pady=5)
+        ctk.CTkLabel(frame, text=f"Tu dinero: ${player.money}",
+                     font=ctk.CTkFont(size=14),
+                     text_color="white" if player.money >= property_obj.price else "#FF6B6B").pack(pady=5)
+
+        result = [False]
+        def buy():
+            if self.game.can_buy_property(player, property_obj.position) and self.game.buy_property(player, property_obj.position):
+                self.update_players_display()
+                self._draw_owner_indicators()
+                result[0] = True
+            dialog.destroy()
+        def decline():
+            result[0] = False
+            dialog.destroy()
+
+        btn_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
+        btn_frame.pack(pady=15)
+        ctk.CTkButton(btn_frame, text="✅ Comprar", command=buy,
+                      fg_color="#4CAF50", font=ctk.CTkFont(size=13, weight="bold"),
+                      width=120, height=35,
+                      state="normal" if player.money >= property_obj.price else "disabled"
+                      ).pack(side="left", padx=8)
+        ctk.CTkButton(btn_frame, text="❌ Subastar", command=decline,
+                      fg_color="#FF9800", font=ctk.CTkFont(size=13, weight="bold"),
+                      width=120, height=35).pack(side="right", padx=8)
+        dialog.wait_window()
+
+        if not result[0] and property_obj.owner is None:
+            self._start_auction(property_obj)
 
     def pay_rent_to_owner(self, player: Player, property_obj: Property, dice_roll: int):
         """Paga el alquiler al dueño de la propiedad con diálogo mejorado"""
@@ -1227,7 +936,6 @@ class MonopolyGUI:
             dialog.wait_window()
 
     def process_special_square(self, player: Player, position: int):
-        """Procesa las casillas especiales del tablero"""
         if position in BOARD_PROPERTIES:
             square_data = BOARD_PROPERTIES[position]
             square_type = square_data["type"]
@@ -1235,183 +943,101 @@ class MonopolyGUI:
             if square_type == "tax":
                 tax_amount = square_data["amount"]
                 player.money -= tax_amount
-                messagebox.showinfo("Impuesto",
-                                    f"{player.name} paga ${tax_amount} de impuestos")
+                if player.is_human:
+                    messagebox.showinfo("Impuesto",
+                                        f"{player.name} paga ${tax_amount} de impuestos")
 
             elif square_type == "chance":
                 card = self.game.draw_chance_card(player)
+                old_pos = player.position
                 message = self.game.process_card_action(player, card)
-                messagebox.showinfo("Suerte", message)
+                self._show_card_dialog(player, "SUERTE", card, message)
                 self.update_players_display()
                 self.draw_players_on_board()
+                if player.position != old_pos and player.position not in (10, 30):
+                    self._process_card_landing(player, old_pos, player.position)
 
             elif square_type == "community_chest":
                 card = self.game.draw_community_chest_card(player)
+                old_pos = player.position
                 message = self.game.process_card_action(player, card)
-                messagebox.showinfo("Caja de Comunidad", message)
+                self._show_card_dialog(player, "CAJA DE COMUNIDAD", card, message)
                 self.update_players_display()
                 self.draw_players_on_board()
+                if player.position != old_pos and player.position not in (10, 30):
+                    self._process_card_landing(player, old_pos, player.position)
+
+    def _show_card_dialog(self, player, card_type, card, message):
+        if not player.is_human:
+            return
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title(f"🎴 {card_type}")
+        dialog.geometry("500x350")
+        dialog.configure(fg_color="#2E8B57")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        color = "#FF8C00" if card_type == "SUERTE" else "#4A90D9"
+        ctk.CTkLabel(dialog, text=f"🎴 {card_type}",
+                     font=ctk.CTkFont(size=20, weight="bold"),
+                     text_color=color).pack(pady=15)
+        ctk.CTkFrame(dialog, fg_color=color, height=3).pack(fill="x", padx=40)
+        ctk.CTkLabel(dialog, text=card.get("text", ""),
+                     font=ctk.CTkFont(size=14),
+                     text_color="white", wraplength=400,
+                     justify="center").pack(pady=20, padx=20, fill="both", expand=True)
+        def on_close():
+            if hasattr(player, 'position') and player.position == 10:
+                pass
+            dialog.destroy()
+        ctk.CTkButton(dialog, text="OK", command=on_close,
+                      fg_color=color, font=ctk.CTkFont(size=14, weight="bold"),
+                      width=120).pack(pady=15)
+        dialog.wait_window()
+
+    def _process_card_landing(self, player, old_pos, new_pos):
+        if new_pos < old_pos or old_pos >= new_pos + 10:
+            player.money += 200
+        prop = self.game.get_property_at_position(new_pos)
+        if prop:
+            if prop.owner is None:
+                self.offer_property_purchase(player, prop)
+            elif prop.owner != player:
+                import random as rnd
+                dice_val = rnd.randint(2, 12)
+                self.pay_rent_to_owner(player, prop, dice_val)
 
     def draw_players_on_board(self):
-        """Dibuja los jugadores en el tablero"""
-        # Eliminar jugadores y casas anteriores
         self.board_canvas.delete("player")
         self.board_canvas.delete("house")
 
-        # Dibujar casas/hoteles en propiedades
-        for position, property_obj in self.game.properties.items():
-            if property_obj.houses > 0:
-                self.draw_houses(position, property_obj.houses)
+        for position, prop in self.game.properties.items():
+            if prop.houses > 0:
+                self.renderer.draw_houses(position, prop.houses)
 
         for i, player in enumerate(self.game.players):
             if player.bankrupt:
                 continue
-
-            # Calcular posición en el tablero
-            x, y = self.get_board_position(player.position)
-
-            # Dibujar jugador como círculo
-            offset = i * 8  # Separar jugadores si están en la misma casilla
-
-            # Sombra del jugador
+            cx, cy = self.renderer._get_center(player.position)
+            off = i * 8
             self.board_canvas.create_oval(
-                x + offset + 2, y + offset + 2, x + offset + 17, y + offset + 17,
-                fill="#666666", outline="", tags="player"
+                cx + off + 2, cy + off + 2,
+                cx + off + 17, cy + off + 17,
+                fill="#666", outline="", tags="player"
             )
-
-            # Jugador
             self.board_canvas.create_oval(
-                x + offset, y + offset, x + offset + 15, y + offset + 15,
+                cx + off, cy + off,
+                cx + off + 15, cy + off + 15,
                 fill=player.color, outline="black", width=2, tags="player"
             )
-
-            # Indicador si está en la cárcel
             if player.in_jail:
                 self.board_canvas.create_text(
-                    x + offset + 7, y + offset + 7, text="🔒",
-                    font=("Arial", 8), tags="player"
-                )
-
-    def draw_houses(self, position: int, houses: int):
-        """Dibuja las casas/hoteles en una propiedad usando coordenadas precisas"""
-        params = self.board_params
-        M = params['margin']
-        B = params['board_size']
-        C = params['corner_size']
-        P = params['property_width']
-
-        # Calcular coordenadas exactas de la casilla usando las mismas fórmulas
-        if 1 <= position <= 9:
-            x = M + C + (9 - position) * P
-            y = M + B - C
-            w, h = P, C
-        elif 11 <= position <= 19:
-            x = M
-            y = M + C + (9 - (position - 10)) * P
-            w, h = C, P
-        elif 21 <= position <= 29:
-            # FÓRMULA CORREGIDA: Misma corrección que en draw_board_squares_precise
-            # Cambiado de (position - 20) a (position - 21)
-            x = M + C + (position - 21) * P
-            y = M
-            w, h = P, C
-        elif 31 <= position <= 39:
-            # FÓRMULA CORREGIDA: Misma corrección que en draw_board_squares_precise
-            x = M + B - C
-            # Cambiado de (position - 30) a (position - 31)
-            y = M + C + (position - 31) * P
-            w, h = C, P
-        else:
-            return  # No dibujar en esquinas
-
-        # Si es hotel (5 casas), dibujar hotel
-        if houses == 5:
-            if 1 <= position <= 9:
-                hx, hy = x + w / 2 - 8, y + 5
-            elif 11 <= position <= 19:
-                hx, hy = x + w - 18, y + h / 2 - 8
-            elif 21 <= position <= 29:
-                hx, hy = x + w / 2 - 8, y + h - 18
-            else:  # 31-39
-                hx, hy = x + 5, y + h / 2 - 8
-
-            self.board_canvas.create_rectangle(
-                hx, hy, hx + 16, hy + 16,
-                fill="#FF0000", outline="#8B0000", width=2, tags="house"
-            )
-            self.board_canvas.create_text(
-                hx + 8, hy + 8, text="H", fill="white",
-                font=("Arial", 10, "bold"), tags="house"
-            )
-        else:
-            # Dibujar casas individuales
-            house_size = 6
-            spacing = 2
-
-            for i in range(houses):
-                if 1 <= position <= 9:
-                    hx = x + 5 + i * (house_size + spacing)
-                    hy = y + 5
-                elif 11 <= position <= 19:
-                    hx = x + w - 13
-                    hy = y + 5 + i * (house_size + spacing)
-                elif 21 <= position <= 29:
-                    hx = x + 5 + i * (house_size + spacing)
-                    hy = y + h - 13
-                else:  # 31-39
-                    hx = x + 5
-                    hy = y + 5 + i * (house_size + spacing)
-
-                self.board_canvas.create_rectangle(
-                    hx, hy, hx + house_size, hy + house_size,
-                    fill="#00AA00", outline="#006600", width=1, tags="house"
+                    cx + off + 7, cy + off + 7, text="J",
+                    font=("Arial", 7, "bold"), fill="white", tags="player"
                 )
 
     def get_board_position(self, position):
-        """Convierte la posición del juego a coordenadas del canvas para colocar jugadores"""
-        params = self.board_params
-        M = params['margin']
-        B = params['board_size']
-        C = params['corner_size']
-        P = params['property_width']
-
-        # Calcular coordenadas usando las mismas fórmulas exactas
-        if position == 0:
-            x, y, w, h = M + B - C, M + B - C, C, C
-        elif 1 <= position <= 9:
-            x = M + C + (9 - position) * P
-            y = M + B - C
-            w, h = P, C
-        elif position == 10:
-            x, y, w, h = M, M + B - C, C, C
-        elif 11 <= position <= 19:
-            x = M
-            y = M + C + (9 - (position - 10)) * P
-            w, h = C, P
-        elif position == 20:
-            x, y, w, h = M, M, C, C
-        elif 21 <= position <= 29:
-            # FÓRMULA CORREGIDA: Misma corrección que en draw_board_squares_precise
-            # Cambiado de (position - 20) a (position - 21)
-            x = M + C + (position - 21) * P
-            y = M
-            w, h = P, C
-        elif position == 30:
-            x, y, w, h = M + B - C, M, C, C
-        elif 31 <= position <= 39:
-            # FÓRMULA CORREGIDA: Misma corrección que en draw_board_squares_precise
-            x = M + B - C
-            # Cambiado de (position - 30) a (position - 31)
-            y = M + C + (position - 31) * P
-            w, h = C, P
-        else:
-            x, y, w, h = M, M, C, C
-
-        # Devolver el centro de la casilla para colocar al jugador
-        center_x = x + w / 2 - 7
-        center_y = y + h / 2 - 7
-
-        return center_x, center_y
+        cx, cy = self.renderer._get_center(position)
+        return cx - 7, cy - 7
 
     def end_turn(self):
         """Termina el turno del jugador actual"""
@@ -1700,6 +1326,84 @@ class MonopolyGUI:
             self.mortgage_dialog()  # Reabrir para mostrar cambios
         else:
             messagebox.showerror("Error", "No se pudo quitar la hipoteca")
+
+    def _start_auction(self, property_obj):
+        active = [p for p in self.game.players if not p.bankrupt and p.money > 0 and p != property_obj.owner]
+        if len(active) < 1:
+            return
+
+        winner = None
+        winning_bid = 0
+        all_bids = {}
+
+        if any(not p.is_human for p in active):
+            w, bid = self.game.auction_property(property_obj)
+            if w:
+                all_bids[w.name] = bid
+                winner, winning_bid = w, bid
+
+        human_players = [p for p in active if p.is_human and p.name not in all_bids]
+        if human_players:
+            dialog = ctk.CTkToplevel(self.root)
+            dialog.title("🔨 SUBASTA")
+            dialog.geometry("550x500")
+            dialog.configure(fg_color="#2E8B57")
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            ctk.CTkLabel(dialog, text="🔨 SUBASTA DE PROPIEDAD",
+                         font=ctk.CTkFont(size=20, weight="bold"),
+                         text_color="#FFD700").pack(pady=15)
+            ctk.CTkLabel(dialog, text=property_obj.name,
+                         font=ctk.CTkFont(size=14), text_color="white").pack(pady=5)
+            ctk.CTkLabel(dialog, text=f"Precio base: ${property_obj.price}",
+                         font=ctk.CTkFont(size=12), text_color="#aaa").pack()
+
+            frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+            frame.pack(pady=15, padx=20, fill="both", expand=True)
+
+            bid_vars = {}
+            for p in human_players:
+                pf = ctk.CTkFrame(frame, fg_color="#2d7a56")
+                pf.pack(pady=5, padx=10, fill="x")
+                ctk.CTkLabel(pf, text=f"{p.name} (${p.money})",
+                             font=ctk.CTkFont(size=12, weight="bold"),
+                             text_color="white", width=200).pack(side="left", padx=5)
+                var = tk.IntVar(value=0)
+                bid_vars[p.name] = var
+                ctk.CTkEntry(pf, textvariable=var,
+                            font=ctk.CTkFont(size=12), width=100).pack(side="right", padx=5)
+                ctk.CTkLabel(pf, text=" $",
+                            font=ctk.CTkFont(size=12, weight="bold"),
+                            text_color="white").pack(side="right")
+
+            def do_auction():
+                nonlocal winner, winning_bid
+                for p in human_players:
+                    bid = bid_vars[p.name].get()
+                    if bid > winning_bid and bid <= p.money:
+                        winner, winning_bid = p, bid
+                        all_bids[p.name] = bid
+                dialog.destroy()
+
+            ctk.CTkButton(dialog, text="🔨 Cerrar Subasta", command=do_auction,
+                         fg_color="#FF9800", font=ctk.CTkFont(size=14, weight="bold"),
+                         width=180, height=40).pack(pady=15)
+            dialog.wait_window()
+
+        if winner and winning_bid > 0:
+            winner.money -= winning_bid
+            property_obj.owner = winner
+            if property_obj not in winner.properties:
+                winner.properties.append(property_obj)
+            self.update_players_display()
+            self._draw_owner_indicators()
+            msg = f"¡{winner.name} ganó la subasta de {property_obj.name} por ${winning_bid}!"
+            if winner.is_human:
+                messagebox.showinfo("🏆 ¡Subasta completada!", msg)
+        else:
+            if any(p.is_human for p in active):
+                messagebox.showinfo("Subasta", f"Nadie compró {property_obj.name}")
 
     def check_victory(self):
         """Verifica si hay un ganador"""
@@ -2094,8 +1798,10 @@ class MonopolyGUI:
                     "Error", f"{player2.name} no tiene suficiente dinero")
                 return
 
-            # Realizar intercambio
-            # Transferir propiedades
+            # Verificar que ningún jugador se quede sin dinero si solo intercambia dinero
+            if not props1 and not props2 and money1 == 0 and money2 == 0:
+                messagebox.showwarning("Advertencia", "Selecciona propiedades o dinero para intercambiar")
+                return
             for prop in props1:
                 player1.properties.remove(prop)
                 player2.properties.append(prop)
@@ -2149,6 +1855,189 @@ class MonopolyGUI:
         cancel_btn.pack(side="right", padx=10)
 
         dialog.wait_window()
+
+    def launch_training_visualizer(self):
+        """Lanza el visualizador de entrenamiento con integración en tablero principal"""
+        if not TRAINING_AVAILABLE:
+            messagebox.showerror(
+                "Error",
+                "El visualizador de entrenamiento no está disponible.\n"
+                "Asegúrate de que todos los módulos necesarios estén instalados."
+            )
+            return
+
+        try:
+            # Crear entrenador con integración directa en el tablero principal
+            trainer = TrainingVisualizer(self)
+
+            # Opción 1: Mostrar ventana de entrenamiento
+            show_window = messagebox.askyesno(
+                "Entrenamiento",
+                "¿Deseas abrir la ventana de entrenamiento visual?\n\n"
+                "Selecciona 'Sí' para abrir la ventana de entrenamiento.\n"
+                "Selecciona 'No' para entrenar directamente en el tablero principal."
+            )
+
+            if show_window:
+                # Mostrar ventana de entrenamiento
+                trainer.create_training_window()
+            else:
+                episodes, speed = self._ask_episodes_dialog(trainer)
+                if episodes is not None:
+                    self.training_visualization_enabled = True
+                    self._add_training_pause_button(trainer)
+                    trainer.main_board_visualization = True
+                    trainer.training_speed = speed
+                    label = "infinito" if episodes == 0 else str(episodes)
+                    trainer.start_training_on_main_board(episodes)
+                    messagebox.showinfo(
+                        "Entrenamiento iniciado",
+                        f"Entrenamiento de {label} episodios iniciado.\n"
+                        "Observa los movimientos en el tablero principal."
+                    )
+        except Exception as e:
+            messagebox.showerror(
+                "Error",
+                f"No se pudo iniciar el visualizador de entrenamiento:\n{str(e)}"
+            )
+
+    def _ask_episodes_dialog(self, trainer):
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Configurar Entrenamiento")
+        dialog.geometry("420x400")
+        dialog.configure(fg_color="#2E8B57")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+
+        ctk.CTkLabel(
+            dialog, text="Configuración del Entrenamiento",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="white"
+        ).pack(pady=(15, 5))
+
+        main_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+        main_frame.pack(pady=5, padx=25, fill="x")
+
+        episodes_var = tk.IntVar(value=100)
+
+        ctk.CTkLabel(
+            main_frame, text="Cantidad de Episodios",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="white"
+        ).pack(pady=(12, 2))
+
+        def update_ep_label(v):
+            val = int(v)
+            if val == 0:
+                value_label.configure(text="∞ (Infinito)")
+            else:
+                value_label.configure(text=str(val))
+
+        ep_slider = ctk.CTkSlider(
+            main_frame, from_=0, to=10000, variable=episodes_var,
+            fg_color="#4CAF50", progress_color="#45a049",
+            command=update_ep_label
+        )
+        ep_slider.pack(pady=(5, 2), padx=20, fill="x")
+
+        value_label = ctk.CTkLabel(
+            main_frame, text="100",
+            font=ctk.CTkFont(size=22, weight="bold"),
+            text_color="white"
+        )
+        value_label.pack(pady=2)
+
+        ctk.CTkLabel(
+            main_frame, text="(0 = entrenamiento infinito)",
+            font=ctk.CTkFont(size=10),
+            text_color="#ccc"
+        ).pack(pady=(0, 8))
+
+        sep = ctk.CTkFrame(main_frame, height=2, fg_color="#1e5f3d")
+        sep.pack(pady=5, padx=30, fill="x")
+
+        speed_var = tk.IntVar(value=50)
+
+        ctk.CTkLabel(
+            main_frame, text="Velocidad por turno (ms)",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="white"
+        ).pack(pady=(8, 2))
+
+        def update_sp_label(v):
+            speed_val_label.configure(text=f"{int(v)} ms")
+
+        sp_slider = ctk.CTkSlider(
+            main_frame, from_=1, to=500, variable=speed_var,
+            fg_color="#4CAF50", progress_color="#45a049",
+            command=update_sp_label
+        )
+        sp_slider.pack(pady=(5, 2), padx=20, fill="x")
+
+        speed_val_label = ctk.CTkLabel(
+            main_frame, text="50 ms",
+            font=ctk.CTkFont(size=22, weight="bold"),
+            text_color="white"
+        )
+        speed_val_label.pack(pady=2)
+
+        ctk.CTkLabel(
+            main_frame, text="Menor = más rápido, Mayor = más lento",
+            font=ctk.CTkFont(size=10),
+            text_color="#ccc"
+        ).pack(pady=(0, 10))
+
+        result = [None, None]
+
+        def on_ok():
+            result[0] = episodes_var.get()
+            result[1] = speed_var.get()
+            dialog.destroy()
+
+        def on_cancel():
+            dialog.destroy()
+
+        btn_frame = ctk.CTkFrame(dialog, fg_color="#2E8B57")
+        btn_frame.pack(pady=12)
+
+        ctk.CTkButton(
+            btn_frame, text="INICIAR ENTRENAMIENTO",
+            command=on_ok,
+            fg_color="#4CAF50", hover_color="#45a049",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=160, height=40
+        ).pack(side="left", padx=8)
+
+        ctk.CTkButton(
+            btn_frame, text="Cancelar",
+            command=on_cancel,
+            fg_color="#F44336", hover_color="#d32f2f",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=120, height=40
+        ).pack(side="right", padx=8)
+
+        dialog.wait_window()
+        return result[0], result[1]
+
+    def _add_training_pause_button(self, trainer):
+        self.training_pause_btn = ctk.CTkButton(
+            self.control_frame,
+            text="⏸️ Pausar Entrenamiento",
+            command=lambda: self._toggle_training_pause(trainer),
+            fg_color="#FF9800",
+            hover_color="#e68900",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.training_pause_btn.pack(pady=5, padx=10, fill=tk.X)
+
+    def _toggle_training_pause(self, trainer):
+        if trainer.training_paused:
+            trainer.resume_training()
+            self.training_pause_btn.configure(text="⏸️ Pausar Entrenamiento")
+        else:
+            trainer.pause_training()
+            self.training_pause_btn.configure(text="▶️ Reanudar Entrenamiento")
 
     def run(self):
         """Ejecuta el juego"""
