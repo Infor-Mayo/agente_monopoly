@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Entrenamiento de agentes RL
+torch>=2.2

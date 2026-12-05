@@ -5,13 +5,17 @@ Lanzador del entorno de entrenamiento visual para agentes de Monopoly
 
 import sys
 import os
+import subprocess
+from pathlib import Path
 
 # Añadir el directorio raíz al path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 try:
     import customtkinter as ctk
-    import tkinter as tk
     from tkinter import messagebox
 except ImportError:
     print("❌ Error: CustomTkinter no está instalado.")
@@ -20,7 +24,7 @@ except ImportError:
 
 try:
     from game.training_visualizer import TrainingVisualizer
-    from game_gui import MonopolyGUI
+    from game.gui import MonopolyGUI
     print("✓ Módulos importados correctamente")
 except ImportError as e:
     print(f"❌ Error importando módulos: {e}")
@@ -129,19 +133,14 @@ class TrainingLauncher:
         ).pack(pady=10, padx=10)
 
     def launch_visual_training(self):
-        """Lanza el entrenamiento visual"""
+        """Abre el juego y su ventana de entrenamiento real."""
         try:
-            # Crear una instancia de GUI para usar como parent
-            dummy_gui = MonopolyGUI()
-            dummy_gui.root.withdraw()  # Ocultar la ventana principal
-
-            # Crear y mostrar el visualizador de entrenamiento
-            trainer = TrainingVisualizer(dummy_gui)
+            # Destruir el lanzador para no tener dos raices Tkinter.
+            self.root.destroy()
+            gui = MonopolyGUI()
+            trainer = TrainingVisualizer(gui)
             trainer.create_training_window()
-
-            # Mostrar la ventana principal del dummy
-            dummy_gui.root.deiconify()
-
+            gui.run()
         except Exception as e:
             messagebox.showerror(
                 "Error",
@@ -149,24 +148,37 @@ class TrainingLauncher:
             )
 
     def launch_background_training(self):
-        """Lanza el entrenamiento en segundo plano"""
-        messagebox.showinfo(
-            "Entrenamiento en Segundo Plano",
-            "Esta función ejecutará el entrenamiento en segundo plano.\n"
-            "Los resultados se guardarán automáticamente en la carpeta 'trained_models'.\n\n"
-            "Para usar esta función, ejecuta:\n"
-            "python train_agents_visual.py"
-        )
+        """Lanza el entrenador real en una consola aparte."""
+        script = Path(__file__).resolve().parent / "train_agents_visual.py"
+        if not script.is_file():
+            messagebox.showerror(
+                "Error", f"No se encontro {script.name}.")
+            return
+        command = [sys.executable, str(script), "--episodes", "100",
+                   "--agents", "4"]
+        try:
+            flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+            subprocess.Popen(command, cwd=str(script.parent),
+                             creationflags=flags)
+            messagebox.showinfo(
+                "Entrenamiento iniciado",
+                "Se abrio una consola con el entrenamiento real.\n"
+                "Al terminar, los modelos se guardaran en agents/.")
+        except OSError as exc:
+            messagebox.showerror(
+                "Error", f"No se pudo iniciar el entrenamiento:\n{exc}")
 
     def load_existing_models(self):
-        """Carga modelos existentes"""
+        """Muestra los modelos compatibles y como cargarlos."""
+        try:
+            from models.model_store import describe_models
+            description = describe_models()
+        except Exception as exc:
+            description = f"No se pudieron leer los modelos: {exc}"
         messagebox.showinfo(
-            "Cargar Modelos",
-            "Esta función permite cargar modelos previamente entrenados.\n"
-            "Los modelos se encuentran en la carpeta 'trained_models'.\n\n"
-            "Para usar modelos entrenados, configura jugadores como 'Agente RL'\n"
-            "en la configuración del juego principal."
-        )
+            "Modelos disponibles",
+            description + "\n\nPara usarlos, configura un jugador como "
+            "'Agente RL' en el juego principal.")
 
     def run(self):
         """Ejecuta el lanzador"""

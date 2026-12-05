@@ -130,7 +130,13 @@ dmypy.json
 
 # Archivos específicos del proyecto
 *.exe
-*.bat
 debug_positions.py
 test_board_visual.py
 mejoras_tablero.py
+
+# Modelos entrenados y artefactos de sesión
+agents/*.pth
+agents/index.json
+trained_models/
+.monipoliagent/
+*.spec

@@ -1,0 +1,361 @@
+"""Smoke tests de la GUI: crear, dibujar y reiniciar sin abrir diálogos."""
+
+import time
+
+import pytest
+
+
+@pytest.fixture(scope="module")
+def gui():
+    pytest.importorskip("customtkinter")
+    from game.gui import MonopolyGUI
+
+    instance = MonopolyGUI()
+    instance.root.withdraw()
+    try:
+        yield instance
+    finally:
+        instance.root.destroy()
+
+
+@pytest.fixture(autouse=True)
+def _reset_game(gui):
+    gui.game.reset()
+    gui.game.players = []
+    gui._game_over_shown = False
+    gui._agent_turn_scheduled = False
+    gui._agent_turn_active = False
+    gui.root.update_idletasks()
+    yield
+    gui.game.reset()
+    gui.game.players = []
+    gui._game_over_shown = False
+    gui._agent_turn_scheduled = False
+    gui._agent_turn_active = False
+    gui.root.update_idletasks()
+
+
+def test_gui_can_be_created_and_destroyed(gui):
+    assert len(gui.board_canvas.find_all()) > 0
+    assert gui.roll_button.cget("state") == "disabled"
+
+
+def test_gui_player_panel_updates_without_dialog(gui):
+    from game.engine import Player
+
+    gui.game.players = [
+        Player(name="Ana", color="red"),
+        Player(name="Beto", color="blue"),
+    ]
+    gui.game.players[0].money = 1000
+    gui.game.players[0].position = 1
+    gui.game.buy_property(gui.game.players[0], 1)
+    gui.update_players_display()
+    gui.draw_players_on_board()
+    gui.root.update_idletasks()
+    assert len(gui._player_widgets) == 2
+    assert "props" in gui._player_widgets[0]["detail"].cget("text")
+
+
+def test_gui_draws_ten_players_without_error(gui):
+    from game.engine import Player
+
+    colors = ["red", "blue", "green", "yellow", "purple",
+              "orange", "pink", "brown", "cyan", "magenta"]
+    gui.game.players = [
+        Player(name=f"J{i}", color=color) for i, color in enumerate(colors)
+    ]
+    for player in gui.game.players:
+        player.position = 5
+    gui.draw_players_on_board()
+    gui.root.update_idletasks()
+    assert len(gui.board_canvas.find_withtag("player")) == 20
+
+
+def test_new_game_resets_and_reenables_setup(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    monkeypatch.setattr(gui_module.messagebox, "askyesno", lambda *a, **k: True)
+    player = Player(name="Ana", color="red")
+    gui.game.players = [player]
+    gui.game.game_started = True
+    gui.game.buy_property(player, 1)
+    gui.new_game()
+    assert gui.game.players == []
+    assert gui.game.game_started is False
+    assert gui.game.get_property_at_position(1).owner is None
+    assert gui.setup_button.cget("state") == "normal"
+    assert gui.roll_button.cget("state") == "disabled"
+
+
+def test_human_turn_rolls_moves_and_advances(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    p1.position = 8
+
+    monkeypatch.setattr(gui, "animate_dice", False)
+    monkeypatch.setattr(gui, "animation_speed", 1)
+    monkeypatch.setattr(gui_module.random, "randint", lambda *_a: 1)
+    gui._enable_human_controls()
+    gui.roll_dice()
+
+    deadline = time.time() + 2
+    while p1.position != 10 and time.time() < deadline:
+        gui.root.update()
+        time.sleep(0.001)
+
+    assert p1.position == 10
+    assert gui.end_turn_button.cget("state") == "normal"
+
+    gui.end_turn()
+    assert gui.game.current_player_index == 1
+    assert gui.roll_button.cget("state") == "normal"
+
+
+def test_agent_auction_applies_human_bid_once(gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.engine import Player
+    from game import gui as gui_module
+
+    agent = Player(name="Agente", color="red", is_human=False,
+                   is_rl_agent=True)
+    human = Player(name="Ana", color="blue")
+    gui.game.players = [agent, human]
+    gui.game.game_started = True
+    prop = gui.game.get_property_at_position(1)
+
+    monkeypatch.setattr(gui_module.messagebox, "showinfo",
+                        lambda *a, **k: None)
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def fake_wait(self):
+        entries = [w for w in walk(self) if isinstance(w, ctk.CTkEntry)]
+        assert entries
+        for entry in entries:
+            entry.delete(0, "end")
+            entry.insert(0, "100")
+        button = next(
+            w for w in walk(self)
+            if isinstance(w, ctk.CTkButton)
+            and "Cerrar Subasta" in w.cget("text"))
+        button.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui._start_auction(prop)
+
+    assert prop.owner is human
+    assert human.money == 1400
+    assert agent.money == 1500
+    assert prop in human.properties
+    assert prop not in agent.properties
+
+    # Una segunda subasta de la misma propiedad no debe volver a cobrar.
+    gui._start_auction(prop)
+    assert human.money == 1400
+    assert prop in human.properties
+
+
+def test_build_sell_mortgage_actions_keep_state_consistent(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    class Dialog:
+        def __init__(self):
+            self.destroyed = False
+
+        def destroy(self):
+            self.destroyed = True
+
+    monkeypatch.setattr(gui_module.messagebox, "showinfo",
+                        lambda *a, **k: None)
+    monkeypatch.setattr(gui_module.messagebox, "showerror",
+                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "sell_house_dialog", lambda: None)
+    monkeypatch.setattr(gui, "mortgage_dialog", lambda: None)
+
+    player = Player(name="Ana", color="red")
+    gui.game.players = [player]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    for position in (1, 3):
+        gui.game.buy_property(player, position)
+    prop = gui.game.get_property_at_position(1)
+    money_before = player.money
+
+    build_dialog = Dialog()
+    gui.build_house_action(prop, build_dialog)
+    assert build_dialog.destroyed
+    assert prop.houses == 1
+    assert player.money == money_before - prop.house_cost
+    assert gui.board_canvas.find_withtag("house")
+
+    sell_dialog = Dialog()
+    gui.sell_house_action(prop, sell_dialog)
+    assert sell_dialog.destroyed
+    assert prop.houses == 0
+    assert player.money == money_before - prop.house_cost + prop.house_cost // 2
+
+    mortgage_dialog = Dialog()
+    gui.mortgage_action(prop, mortgage_dialog)
+    assert mortgage_dialog.destroyed
+    assert prop.mortgaged
+    assert player.money == (money_before - prop.house_cost
+                            + prop.house_cost // 2 + prop.price // 2)
+
+    unmortgage_dialog = Dialog()
+    gui.unmortgage_action(prop, unmortgage_dialog)
+    assert unmortgage_dialog.destroyed
+    assert not prop.mortgaged
+    assert player.money == (money_before - prop.house_cost
+                            + prop.house_cost // 2 + prop.price // 2
+                            - int(prop.price * 0.55))
+
+
+def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.engine import Player
+    from game import gui as gui_module
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.buy_property(p1, 1)
+    gui.game.buy_property(p2, 3)
+
+    prop1 = gui.game.get_property_at_position(1)
+    prop3 = gui.game.get_property_at_position(3)
+    p1_money = p1.money
+    p2_money = p2.money
+
+    monkeypatch.setattr(gui_module.messagebox, "showinfo",
+                        lambda *a, **k: None)
+    monkeypatch.setattr(gui_module.messagebox, "showerror",
+                        lambda *a, **k: None)
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def fake_wait(self):
+        combos = [w for w in walk(self) if isinstance(w, ctk.CTkComboBox)]
+        combos[0].set("Ana")
+        combos[1].set("Beto")
+        gui.root.update_idletasks()
+
+        checkboxes = [w for w in walk(self) if isinstance(w, ctk.CTkCheckBox)]
+        assert len(checkboxes) == 2
+        checkboxes[0].select()
+        checkboxes[1].select()
+
+        entries = [w for w in walk(self) if isinstance(w, ctk.CTkEntry)]
+        assert len(entries) == 2
+        entries[0]._textvariable.set(100)
+        gui.root.update_idletasks()
+
+        button = next(
+            w for w in walk(self)
+            if isinstance(w, ctk.CTkButton)
+            and "Realizar Intercambio" in w.cget("text"))
+        button.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui.trade_dialog()
+
+    assert prop1.owner is p2
+    assert prop3.owner is p1
+    assert p1.money == p1_money - 100
+    assert p2.money == p2_money + 100
+
+
+def test_restore_controls_after_training_allows_new_setup(gui):
+    from game.engine import Player
+
+    gui.game.players = [
+        Player(name="Agente", color="red", is_human=False, is_rl_agent=True)
+    ]
+    gui.game.game_started = True
+    gui._restore_game_controls(after_training=True)
+    assert gui.setup_button.cget("state") == "normal"
+    assert gui.roll_button.cget("state") == "disabled"
+
+
+def test_setup_dialog_starts_two_player_game(gui, monkeypatch, tmp_path):
+    import customtkinter as ctk
+    from game.settings import Settings
+
+    gui.settings = Settings(tmp_path / "settings.json")
+    gui.settings.set("last_num_players", 2)
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", lambda self: None)
+    gui.setup_players()
+    gui.root.update_idletasks()
+
+    dialogs = [child for child in gui.root.winfo_children()
+               if isinstance(child, ctk.CTkToplevel)]
+    dialog = dialogs[-1]
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    start_button = next(
+        widget for widget in walk(dialog)
+        if isinstance(widget, ctk.CTkButton)
+        and "Iniciar Juego" in widget.cget("text"))
+    start_button.invoke()
+    gui.root.update_idletasks()
+
+    assert gui.game.game_started is True
+    assert len(gui.game.players) == 2
+    assert all(player.is_human for player in gui.game.players)
+    assert gui.roll_button.cget("state") == "normal"
+
+
+def test_main_dialogs_can_be_built(gui, monkeypatch):
+    import customtkinter as ctk
+    from game.engine import Player
+    from game import gui as gui_module
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", lambda self: None)
+    for name in ("showinfo", "showwarning", "showerror"):
+        monkeypatch.setattr(gui_module.messagebox, name,
+                            lambda *a, **k: True)
+
+    player = Player(name="Ana", color="red")
+    other = Player(name="Beto", color="blue")
+    gui.game.players = [player, other]
+    gui.game.game_started = True
+    for position in (1, 3):
+        gui.game.buy_property(player, position)
+    gui.game.get_property_at_position(1).houses = 1
+    gui.game.get_property_at_position(5).owner = other
+    other.properties.append(gui.game.get_property_at_position(5))
+
+    for open_dialog in (gui.build_house_dialog, gui.sell_house_dialog,
+                        gui.mortgage_dialog, gui.trade_dialog,
+                        gui.show_options, gui.setup_players):
+        open_dialog()
+        gui.root.update_idletasks()
+
+    gui.game.send_to_jail(player)
+    gui.handle_jail_turn(player, 1, 2)
+    gui.root.update_idletasks()
+
+    for child in list(gui.root.winfo_children()):
+        if isinstance(child, ctk.CTkToplevel):
+            child.destroy()

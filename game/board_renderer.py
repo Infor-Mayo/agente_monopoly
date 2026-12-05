@@ -1,5 +1,5 @@
 import tkinter as tk
-from game_data import BOARD_PROPERTIES, PROPERTY_COLORS
+from .data import BOARD_PROPERTIES, PROPERTY_COLORS
 
 
 class BoardRenderer:
@@ -70,7 +70,6 @@ class BoardRenderer:
                 self._draw_property_square(pos, x, y, w, h, data)
 
     def _draw_corner(self, pos, x, y, w, h, data):
-        name = data["name"]
         fill = "#e8e0c8"
         self.canvas.create_rectangle(
             x, y, x + w, y + h, fill=fill, outline="black", width=3
@@ -105,35 +104,47 @@ class BoardRenderer:
                 x + w / 3, y + 10, x + w / 3, y + h - 10, fill="#444", width=2
             )
             self.canvas.create_line(
-                2 * x + w / 3, y + 10, 2 * x + w / 3, y + h - 10,
+                x + 2 * w / 3, y + 10, x + 2 * w / 3, y + h - 10,
                 fill="#444", width=2
+            )
+            self.canvas.create_text(
+                cx - w / 6, cy - h * 0.15, text="🔒",
+                font=("Arial", 16), fill="black"
             )
             self.canvas.create_text(
                 cx + w / 4, cy, text="CÁRCEL",
                 font=("Arial", 8, "bold"), fill="black"
             )
             self.canvas.create_text(
-                cx - w / 4, cy, text="VISITA",
-                font=("Arial", 8), fill="#555"
+                cx - w / 4, cy - h * 0.10, text="VISITA",
+                font=("Arial", 7), fill="#555"
             )
 
         elif pos == 20:
             self.canvas.create_text(
-                cx, cy - 10, text="PARKING",
+                cx, cy - 20, text="🅿️",
+                font=("Arial", 18), fill="black"
+            )
+            self.canvas.create_text(
+                cx, cy, text="PARKING",
                 font=("Arial", 10, "bold"), fill="black"
             )
             self.canvas.create_text(
-                cx, cy + 10, text="GRATUITO",
+                cx, cy + 15, text="GRATUITO",
                 font=("Arial", 8), fill="#006400"
             )
 
         elif pos == 30:
             self.canvas.create_text(
-                cx, cy - h * 0.20, text="IR A",
+                cx, cy - h * 0.25, text="⛓️",
+                font=("Arial", 14), fill="black"
+            )
+            self.canvas.create_text(
+                cx, cy - h * 0.10, text="IR A",
                 font=("Arial", 9, "bold"), fill="black"
             )
             self.canvas.create_text(
-                cx, cy, text="LA",
+                cx, cy + h * 0.05, text="LA",
                 font=("Arial", 9, "bold"), fill="black"
             )
             self.canvas.create_text(
@@ -164,18 +175,20 @@ class BoardRenderer:
             self.canvas.create_rectangle(
                 x, y, x + w, y + h, fill="#FF8C00", outline="black", width=1
             )
+            cx, cy = self._get_center(pos)
             self.canvas.create_text(
-                x + w / 2, y + h / 2, text="?",
-                font=("Arial", 14, "bold"), fill="white"
+                cx, cy, text="❓",
+                font=("Arial", 14), fill="white"
             )
             return
         elif stype == "community_chest":
             self.canvas.create_rectangle(
                 x, y, x + w, y + h, fill="#4A90D9", outline="black", width=1
             )
+            cx, cy = self._get_center(pos)
             self.canvas.create_text(
-                x + w / 2, y + h / 2, text="$$",
-                font=("Arial", 12, "bold"), fill="white"
+                cx, cy, text="📦",
+                font=("Arial", 14), fill="white"
             )
             return
         elif stype == "tax":
@@ -185,6 +198,7 @@ class BoardRenderer:
             )
 
         self._draw_square_label(pos, x, y, w, h, data)
+        self._draw_special_icon(pos, x, y, w, h, data)
 
     def _draw_color_bar(self, pos, x, y, w, h, color, bar_w):
         tag = f"color_bar_{pos}"
@@ -223,13 +237,13 @@ class BoardRenderer:
             angle, tw = 0, w - 4
         elif 11 <= pos <= 19:
             tx, ty = x + (w - cb) / 2, y + h / 2
-            angle, tw = 90, h - 4
+            angle, tw = 270, h - 4
         elif 21 <= pos <= 29:
             tx, ty = x + w / 2, y + (h - cb) / 2
             angle, tw = 180, w - 4
         elif 31 <= pos <= 39:
             tx, ty = x + cb + (w - cb) / 2, y + h / 2
-            angle, tw = 270, h - 4
+            angle, tw = 90, h - 4
         else:
             return
 
@@ -247,17 +261,41 @@ class BoardRenderer:
             if 1 <= pos <= 9:
                 px, py, pa = x + w / 2, y + h - 8, 0
             elif 11 <= pos <= 19:
-                px, py, pa = x + w - 8, y + h / 2, 90
+                px, py, pa = x + w - 8, y + h / 2, 270
             elif 21 <= pos <= 29:
                 px, py, pa = x + w / 2, y + 8, 180
             elif 31 <= pos <= 39:
-                px, py, pa = x + 8, y + h / 2, 270
+                px, py, pa = x + 8, y + h / 2, 90
             else:
                 return
             self.canvas.create_text(
                 px, py, text=f"${price}",
                 font=("Arial", 6, "bold"), fill="#333", angle=pa
             )
+
+    def _draw_special_icon(self, pos, x, y, w, h, data):
+        stype = data["type"]
+        if stype not in ("railroad", "utility"):
+            return
+
+        icon = "🚂" if stype == "railroad" else "💡"
+        # Colocar el icono en el borde libre de la casilla para no tapar el nombre.
+        if 1 <= pos <= 9:
+            cx, cy = x + w / 2, y + 11
+        elif 11 <= pos <= 19:
+            cx, cy = x + 18, y + h / 2
+        elif 21 <= pos <= 29:
+            cx, cy = x + w / 2, y + h - 11
+        elif 31 <= pos <= 39:
+            cx, cy = x + w - 18, y + h / 2
+        else:
+            return
+
+        self.canvas.create_text(
+            cx, cy, text=icon,
+            font=("Arial", 13), angle=0,
+            tags=f"icon_{pos}"
+        )
 
     def _format_name(self, name):
         parts = {
@@ -349,29 +387,41 @@ class BoardRenderer:
 
     def draw_players(self, players, get_color_fn=None, get_jail_fn=None):
         self.canvas.delete("player")
-        for i, player in enumerate(players):
-            if getattr(player, 'bankrupt', False):
-                continue
+        active = [player for player in players
+                  if not getattr(player, 'bankrupt', False)]
+        count = len(active)
+        if count == 0:
+            return
+
+        size = 15 if count <= 6 else 11
+        cols = count if count <= 2 else (2 if count <= 4 else 3)
+        rows = (count + cols - 1) // cols
+        step = size + 2
+
+        for index, player in enumerate(active):
             x, y = self._get_center(player.position)
-            off = i * 8
+            row, col = divmod(index, cols)
+            off_x = (col - (cols - 1) / 2) * step - size / 2
+            off_y = (row - (rows - 1) / 2) * step - size / 2
+            left, top = x + off_x, y + off_y
             color = get_color_fn(player) if get_color_fn else getattr(
                 player, 'color', 'blue')
             in_jail = get_jail_fn(player) if get_jail_fn else getattr(
                 player, 'in_jail', False)
 
             self.canvas.create_oval(
-                x + off + 2, y + off + 2,
-                x + off + 17, y + off + 17,
+                left + 2, top + 2,
+                left + size + 2, top + size + 2,
                 fill="#666", outline="", tags="player"
             )
             self.canvas.create_oval(
-                x + off, y + off,
-                x + off + 15, y + off + 15,
+                left, top,
+                left + size, top + size,
                 fill=color, outline="black", width=2, tags="player"
             )
             if in_jail:
                 self.canvas.create_text(
-                    x + off + 7, y + off + 7, text="J",
+                    left + size / 2, top + size / 2, text="J",
                     font=("Arial", 7, "bold"), fill="white", tags="player"
                 )
 
@@ -413,11 +463,11 @@ class BoardRenderer:
     def draw_owner_indicator(self, position, owner_color):
         x, y, w, h = self._square_coords(position)
         if 1 <= position <= 9:
-            cx, cy = x + w / 2, y + h - 18
+            cx, cy = x + w / 2, y + 18
         elif 11 <= position <= 19:
             cx, cy = x + w - 18, y + h / 2
         elif 21 <= position <= 29:
-            cx, cy = x + w / 2, y + 18
+            cx, cy = x + w / 2, y + h - 18
         elif 31 <= position <= 39:
             cx, cy = x + 18, y + h / 2
         else:
@@ -429,4 +479,3 @@ class BoardRenderer:
             fill=owner_color, outline="white", width=2,
             tags=f"owner_{position}"
         )
-        self.canvas.itemconfig(f"color_bar_{position}", fill=owner_color)

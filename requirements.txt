@@ -1,12 +1,7 @@
-# Dependencias para el juego Monopoly
-
-# Interfaz gráfica moderna
+# Dependencias base del juego Monopoly
 customtkinter>=5.2.0
+numpy>=1.26
 
-# Dependencias opcionales para funcionalidades avanzadas:
-# pygame==2.5.2  # Para sonidos y efectos (opcional)
-# Pillow==10.0.1  # Para manejo de imágenes (opcional)
-# pyinstaller==6.0.0  # Para crear ejecutable (opcional)
-
-# Nota: CustomTkinter proporciona una interfaz moderna y atractiva
-# Todas las demás librerías (dataclasses, enum) vienen incluidas con Python 3.7+
+# PyTorch y el entrenamiento están en requirements-train.txt.
+# Instala también ese archivo si quieres usar agentes RL:
+#   pip install -r requirements-train.txt

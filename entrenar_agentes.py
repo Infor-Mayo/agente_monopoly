@@ -1,94 +1,73 @@
 #!/usr/bin/env python3
-"""
-Script simplificado para entrenar agentes de Monopoly
+"""Entrenador de agentes de Monopoly (consola).
+
+Este script es un atajo sobre ``train_agents_visual.py``. Para control total
+usa directamente:
+
+    python train_agents_visual.py --episodes 500 --agents 4
 """
 
 import sys
-import os
+from pathlib import Path
 
-# Añadir el directorio raíz al path
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 def main():
-    """Función principal para entrenar agentes"""
-    print("🤖 ENTRENADOR DE AGENTES DE MONOPOLY")
+    print("ENTRENADOR DE AGENTES DE MONOPOLY")
     print("=" * 40)
 
-    # Verificar dependencias
     try:
         import torch
-        import customtkinter as ctk
-        print("✅ Dependencias verificadas")
-    except ImportError as e:
-        print(f"❌ Error de dependencias: {e}")
-        return
+        print(f"PyTorch {torch.__version__} disponible.")
+    except ImportError:
+        print("ERROR: PyTorch no está instalado.")
+        print("Instálalo con: pip install -r requirements-train.txt")
+        return 1
 
-    # Preguntar al usuario qué tipo de entrenamiento quiere
     print("\nSelecciona el modo de entrenamiento:")
-    print("1. Entrenamiento Visual (Interfaz Gráfica)")
-    print("2. Entrenamiento Rápido (Sin Interfaz)")
-    print("3. Entrenamiento Personalizado")
+    print("1. Entrenamiento visual (interfaz gráfica)")
+    print("2. Entrenamiento rápido (100 episodios, 4 agentes)")
+    print("3. Entrenamiento personalizado")
 
     try:
-        opcion = input("\nIngresa tu opción (1-3): ").strip()
+        option = input("\nIngresa tu opción (1-3): ").strip()
+    except (KeyboardInterrupt, EOFError):
+        print("\nCancelado.")
+        return 1
 
-        if opcion == "1":
-            # Entrenamiento visual
-            print("\n🚀 Iniciando Entrenamiento Visual...")
-            from launch_training import TrainingLauncher
-            launcher = TrainingLauncher()
-            launcher.run()
+    if option == "1":
+        from launch_training import main as launcher_main
+        launcher_main()
+        return 0
 
-        elif opcion == "2":
-            # Entrenamiento rápido
-            print("\n⚡ Iniciando Entrenamiento Rápido...")
-            from train_agents_visual import main as train_main
-            train_main()
+    if option == "2":
+        from train_agents_visual import VisualTrainingEnvironment
+        trainer = VisualTrainingEnvironment()
+        trainer.run_training_session(episodes=100, num_agents=4)
+        return 0
 
-        elif opcion == "3":
-            # Entrenamiento personalizado
-            print("\n🔧 Configuración de Entrenamiento Personalizado")
+    if option == "3":
+        try:
+            episodes = int(input("Número de episodios (0 = infinito) [200]: ")
+                           or "200")
+            num_agents = int(input("Número de agentes (2-6) [4]: ") or "4")
+        except (ValueError, KeyboardInterrupt, EOFError):
+            print("Entrada no válida. Usando 200 episodios y 4 agentes.")
+            episodes, num_agents = 200, 4
 
-            # Obtener parámetros del usuario
-            try:
-                episodios = int(
-                    input("Número de episodios (1-10000) [1000]: ") or "1000")
-                if episodios < 1 or episodios > 10000:
-                    episodios = 1000
-            except ValueError:
-                episodios = 1000
+        from train_agents_visual import VisualTrainingEnvironment
+        trainer = VisualTrainingEnvironment()
+        trainer.run_training_session(
+            episodes=max(0, episodes), num_agents=num_agents)
+        return 0
 
-            try:
-                velocidad = int(
-                    input("Velocidad (10-1000 ms) [100]: ") or "100")
-                if velocidad < 10 or velocidad > 1000:
-                    velocidad = 100
-            except ValueError:
-                velocidad = 100
-
-            print(f"\nConfiguración:")
-            print(f"  Episodios: {episodios}")
-            print(f"  Velocidad: {velocidad} ms")
-
-            # Confirmar
-            confirmar = input(
-                "\n¿Confirmar y comenzar entrenamiento? (s/n): ").strip().lower()
-            if confirmar in ['s', 'si', 'y', 'yes']:
-                print("\n🚀 Iniciando Entrenamiento Personalizado...")
-                from train_agents_visual import train_agents_with_params
-                train_agents_with_params(episodes=episodios, speed=velocidad)
-            else:
-                print("❌ Entrenamiento cancelado")
-
-        else:
-            print("❌ Opción no válida")
-
-    except KeyboardInterrupt:
-        print("\n\n👋 Entrenamiento cancelado por el usuario")
-    except Exception as e:
-        print(f"\n❌ Error durante el entrenamiento: {e}")
+    print("Opción no válida.")
+    return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

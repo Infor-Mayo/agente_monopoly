@@ -1,12 +1,20 @@
 import customtkinter as ctk
 import tkinter as tk
-from tkinter import messagebox
+import queue
 import threading
 import time
-import random
-from models.monopoly_agent import MonopolyAgent, SimpleMonopolyAgent
-from monopoly_game import MonopolyGame, Player
-from game_data import BOARD_PROPERTIES
+import os
+
+from .rewards import RewardControllers
+from .engine import Player
+from .training_env import run_training_episode
+from models.monopoly_agent import MonopolyAgent
+from models.model_store import (
+    COLOR_TO_NAME,
+    ensure_model_dir,
+    load_agent_for_color,
+    model_filename,
+)
 
 
 class TrainingVisualizer:
@@ -29,148 +37,318 @@ class TrainingVisualizer:
         self.main_board_integration = True
         self.main_board_visualization = False
         self.training_paused = False
+        self._turn_counter = 0
+        self.personality = "Balanceado"
+        self.controllers = RewardControllers()
 
+        self._ui_queue = queue.Queue()
+        self._ui_polling = False
+        self._stop_event = threading.Event()
+        self._last_ui_update = 0
+        self._ui_update_pending = False
+        self._window_alive = False
+
+    # ------------------------------------------------------------------
+    # Ventana de entrenamiento
+    # ------------------------------------------------------------------
     def create_training_window(self):
+        from .ui_theme import (BG_DARKER, BG_MID, BG_LIGHT, TEXT_GOLD, TEXT_DIM,
+                               TEXT_WHITE, BTN_GREEN, BTN_GREEN_HOVER, BTN_RED,
+                               BTN_RED_HOVER, BTN_ORANGE, BTN_ORANGE_HOVER,
+                               TRAINING_WINDOW_SIZE)
+
         self.training_window = ctk.CTkToplevel(self.parent_gui.root)
         self.training_window.title("Entrenamiento de Agentes RL")
-        self.training_window.geometry("850x750")
-        self.training_window.configure(fg_color="#2E8B57")
+        self.training_window.geometry(TRAINING_WINDOW_SIZE)
+        self.training_window.configure(fg_color=BG_DARKER)
+        self.training_window.protocol("WM_DELETE_WINDOW", self._on_close_window)
+        self._window_alive = True
 
-        ctk.CTkLabel(self.training_window, text="ENTRENAMIENTO DE AGENTES RL",
-                     font=ctk.CTkFont(size=20, weight="bold"),
-                     text_color="white").pack(pady=15)
+        header = ctk.CTkFrame(self.training_window, fg_color=BG_MID,
+                              corner_radius=12)
+        header.pack(pady=(12, 4), padx=15, fill="x")
+        ctk.CTkLabel(header, text="ENTRENAMIENTO DE AGENTES RL",
+                     font=ctk.CTkFont(size=22, weight="bold"),
+                     text_color=TEXT_GOLD).pack(pady=(12, 4))
+        ctk.CTkLabel(header, text="Aprendizaje por Refuerzo con LSTM",
+                     font=ctk.CTkFont(size=12),
+                     text_color=TEXT_DIM).pack(pady=(0, 10))
 
-        main_frame = ctk.CTkFrame(self.training_window, fg_color="#3a9f6e")
-        main_frame.pack(pady=5, padx=15, fill="both", expand=True)
+        main_frame = ctk.CTkFrame(self.training_window, fg_color=BG_MID,
+                                  corner_radius=10)
+        main_frame.pack(pady=4, padx=15, fill="both", expand=True)
 
-        config_frame = ctk.CTkFrame(main_frame, fg_color="#2d7a56")
-        config_frame.pack(pady=5, padx=10, fill="x")
+        config_frame = ctk.CTkFrame(main_frame, fg_color=BG_LIGHT,
+                                    corner_radius=8)
+        config_frame.pack(pady=6, padx=10, fill="x")
 
-        ctk.CTkLabel(config_frame, text="Configuracion",
-                     font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color="white").pack(pady=5)
+        ctk.CTkLabel(config_frame, text="CONFIGURACION",
+                     font=ctk.CTkFont(size=13, weight="bold"),
+                     text_color=TEXT_GOLD).pack(pady=(8, 4))
 
-        ef = ctk.CTkFrame(config_frame, fg_color="#1e5f3d")
-        ef.pack(pady=3, padx=10, fill="x")
-        ctk.CTkLabel(ef, text="Episodios:", font=ctk.CTkFont(size=12),
-                     text_color="white").pack(side="left", padx=8)
+        row1 = ctk.CTkFrame(config_frame, fg_color=BG_MID, corner_radius=6)
+        row1.pack(pady=3, padx=10, fill="x")
+        ctk.CTkLabel(row1, text="Episodios:",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_WHITE, width=120,
+                     anchor="w").pack(side="left", padx=(8, 4))
         self.episodes_var = tk.IntVar(value=100)
-        ctk.CTkEntry(ef, textvariable=self.episodes_var,
-                     font=ctk.CTkFont(size=12), width=80).pack(side="left", padx=8)
+        ctk.CTkEntry(row1, textvariable=self.episodes_var,
+                     font=ctk.CTkFont(size=12), width=100,
+                     fg_color=BG_DARKER,
+                     border_color=BTN_GREEN).pack(side="left", padx=4)
+        ctk.CTkLabel(row1, text="(0 = infinito)",
+                     font=ctk.CTkFont(size=10),
+                     text_color=TEXT_DIM).pack(side="left", padx=4)
 
-        sf = ctk.CTkFrame(config_frame, fg_color="#1e5f3d")
-        sf.pack(pady=3, padx=10, fill="x")
-        ctk.CTkLabel(sf, text="Velocidad:", font=ctk.CTkFont(size=12),
-                     text_color="white").pack(side="left", padx=8)
+        row2 = ctk.CTkFrame(config_frame, fg_color=BG_MID, corner_radius=6)
+        row2.pack(pady=3, padx=10, fill="x")
+        ctk.CTkLabel(row2, text="Velocidad:",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_WHITE, width=120,
+                     anchor="w").pack(side="left", padx=(8, 4))
         self.speed_var = tk.IntVar(value=50)
-        s = ctk.CTkSlider(sf, from_=1, to=200, variable=self.speed_var,
-                          fg_color="#4CAF50", progress_color="#45a049")
-        s.pack(side="left", padx=8, fill="x", expand=True)
-        self.speed_label = ctk.CTkLabel(sf, text="50ms",
-                                        font=ctk.CTkFont(size=12), text_color="white")
+        s = ctk.CTkSlider(row2, from_=1, to=200, variable=self.speed_var,
+                          fg_color=BTN_GREEN, progress_color=BTN_GREEN_HOVER)
+        s.pack(side="left", padx=4, fill="x", expand=True)
+        self.speed_label = ctk.CTkLabel(row2, text="50ms",
+                                        font=ctk.CTkFont(size=12, weight="bold"),
+                                        text_color=BTN_GREEN)
         self.speed_label.pack(side="right", padx=8)
         s.configure(command=lambda v: self.speed_label.configure(text=f"{int(v)}ms"))
 
-        nf = ctk.CTkFrame(config_frame, fg_color="#1e5f3d")
-        nf.pack(pady=3, padx=10, fill="x")
-        ctk.CTkLabel(nf, text="Agentes RL:", font=ctk.CTkFont(size=12),
-                     text_color="white").pack(side="left", padx=8)
-        self.num_agents_var = tk.IntVar(value=2)
-        ctk.CTkOptionMenu(nf, values=["1", "2", "3", "4", "5", "6"],
+        row3 = ctk.CTkFrame(config_frame, fg_color=BG_MID, corner_radius=6)
+        row3.pack(pady=(3, 8), padx=10, fill="x")
+        ctk.CTkLabel(row3, text="Agentes RL:",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_WHITE, width=120,
+                     anchor="w").pack(side="left", padx=(8, 4))
+        self.num_agents_var = tk.IntVar(value=4)
+        ctk.CTkOptionMenu(row3, values=["2", "3", "4", "5", "6"],
                           variable=self.num_agents_var,
-                          font=ctk.CTkFont(size=12), width=60).pack(side="left", padx=8)
+                          fg_color=BTN_GREEN, button_color=BTN_GREEN_HOVER,
+                          font=ctk.CTkFont(size=12),
+                          width=60).pack(side="left", padx=4)
 
-        af = ctk.CTkFrame(config_frame, fg_color="#1e5f3d")
-        af.pack(pady=3, padx=10, fill="x")
-        ctk.CTkLabel(af, text="Agentes Simple:",
-                     font=ctk.CTkFont(size=12),
-                     text_color="white").pack(side="left", padx=8)
-        self.num_simple_var = tk.IntVar(value=1)
-        ctk.CTkOptionMenu(af, values=["0", "1", "2", "3", "4"],
-                          variable=self.num_simple_var,
-                          font=ctk.CTkFont(size=12), width=60).pack(side="left", padx=8)
+        ctrl_frame = ctk.CTkFrame(main_frame, fg_color=BG_LIGHT,
+                                  corner_radius=8)
+        ctrl_frame.pack(pady=6, padx=10, fill="x")
 
-        ctrl_frame = ctk.CTkFrame(self.training_window, fg_color="#2E8B57")
-        ctrl_frame.pack(pady=8)
+        btn_frame = ctk.CTkFrame(ctrl_frame, fg_color=BG_LIGHT)
+        btn_frame.pack(pady=8)
 
-        self.start_btn = ctk.CTkButton(ctrl_frame, text="INICIAR ENTRENAMIENTO",
-                                       command=self.start_training,
-                                       fg_color="#4CAF50", hover_color="#45a049",
-                                       font=ctk.CTkFont(size=14, weight="bold"),
-                                       width=200, height=38)
+        self.start_btn = ctk.CTkButton(
+            btn_frame, text="INICIAR ENTRENAMIENTO",
+            command=self.start_training,
+            fg_color=BTN_GREEN, hover_color=BTN_GREEN_HOVER,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=220, height=40, corner_radius=8)
         self.start_btn.pack(side="left", padx=8)
 
-        self.stop_btn = ctk.CTkButton(ctrl_frame, text="DETENER",
-                                      command=self.stop_training,
-                                      fg_color="#F44336", hover_color="#d32f2f",
-                                      font=ctk.CTkFont(size=14, weight="bold"),
-                                      width=120, height=38, state="disabled")
+        self.pause_btn = ctk.CTkButton(
+            btn_frame, text="PAUSAR", command=self.toggle_pause,
+            fg_color=BTN_ORANGE, hover_color=BTN_ORANGE_HOVER,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            width=120, height=40, corner_radius=8, state="disabled")
+        self.pause_btn.pack(side="left", padx=8)
+
+        self.stop_btn = ctk.CTkButton(
+            btn_frame, text="DETENER", command=self.stop_training,
+            fg_color=BTN_RED, hover_color=BTN_RED_HOVER,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            width=140, height=40, corner_radius=8, state="disabled")
         self.stop_btn.pack(side="left", padx=8)
 
-        stats_frame = ctk.CTkFrame(self.training_window, fg_color="#3a9f6e")
-        stats_frame.pack(pady=5, padx=15, fill="both", expand=True)
+        self.status_label = ctk.CTkLabel(
+            ctrl_frame, text="Listo para entrenar",
+            font=ctk.CTkFont(size=11), text_color=TEXT_DIM)
+        self.status_label.pack(pady=(0, 8))
 
-        ctk.CTkLabel(stats_frame, text="Estadisticas",
-                     font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color="white").pack(pady=3)
+        self.progress_bar = ctk.CTkProgressBar(
+            main_frame, fg_color=BG_DARKER, progress_color=BTN_GREEN,
+            height=8)
+        self.progress_bar.pack(pady=(2, 4), padx=15, fill="x")
+        self.progress_bar.set(0)
 
-        scroll = ctk.CTkScrollableFrame(stats_frame, fg_color="#1e5f3d")
-        scroll.pack(pady=3, padx=8, fill="both", expand=True)
+        stats_frame = ctk.CTkFrame(main_frame, fg_color=BG_LIGHT,
+                                   corner_radius=8)
+        stats_frame.pack(pady=6, padx=10, fill="both", expand=True)
 
-        self.stats_text = ctk.CTkTextbox(scroll, font=ctk.CTkFont(size=11),
-                                         height=300, fg_color="#1e5f3d")
+        self.tabview = ctk.CTkTabview(
+            stats_frame, fg_color=BG_MID,
+            segmented_button_fg_color=BG_DARKER,
+            segmented_button_selected_color=BTN_GREEN,
+            segmented_button_unselected_color=BG_MID)
+        self.tabview.pack(pady=6, padx=8, fill="both", expand=True)
+
+        tab_stats = self.tabview.add("Estadisticas")
+        tab_log = self.tabview.add("Log de Acciones")
+
+        self.stats_text = ctk.CTkTextbox(
+            tab_stats, font=ctk.CTkFont(size=11),
+            fg_color=BG_DARKER, text_color=TEXT_WHITE)
         self.stats_text.pack(fill="both", expand=True)
+        self.stats_text.insert(
+            "1.0", "Configura los parametros y presiona INICIAR ENTRENAMIENTO\n\n")
+        self.stats_text.insert(
+            "end", "Sugerencia: 100+ episodios para resultados significativos\n")
 
-        self.stats_text.insert("1.0", "Configura los parametros y presiona INICIAR ENTRENAMIENTO\n\n")
-        self.stats_text.insert("end", "Sugerencia: 100+ episodios para resultados significativos\n")
-        self.stats_text.insert("end", "Velocidad baja (1-20ms) = rapido, alta (100-200ms) = lento\n")
+        self.log_text = ctk.CTkTextbox(
+            tab_log, font=ctk.CTkFont(family="Consolas", size=10),
+            fg_color=BG_DARKER, text_color="#00ff88")
+        self.log_text.pack(fill="both", expand=True)
+        self.log_text.insert(
+            "1.0", "El log de acciones aparecera aqui durante el entrenamiento...\n")
+
+        self.stats_text.configure(state="disabled")
+        self.log_text.configure(state="disabled")
+
+    # ------------------------------------------------------------------
+    # Comunicación segura worker -> UI
+    # ------------------------------------------------------------------
+    def _post_ui(self, callback):
+        self._ui_queue.put(callback)
+
+    def _start_ui_polling(self):
+        if self._ui_polling:
+            return
+        self._ui_polling = True
+        self.parent_gui.root.after(50, self._poll_ui_queue)
+
+    def _poll_ui_queue(self):
+        if not self._ui_polling:
+            return
+        try:
+            while True:
+                callback = self._ui_queue.get_nowait()
+                try:
+                    callback()
+                except tk.TclError:
+                    pass
+        except queue.Empty:
+            pass
+        if self._ui_polling:
+            try:
+                self.parent_gui.root.after(50, self._poll_ui_queue)
+            except tk.TclError:
+                self._ui_polling = False
+
+    def _on_close_window(self):
+        self.training_running = False
+        self._stop_event.set()
+        self._ui_polling = False
+        self._window_alive = False
+        thread = self.training_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+        try:
+            self.training_window.destroy()
+        except tk.TclError:
+            pass
+        gui = self.parent_gui
+        if hasattr(gui, '_restore_game_controls'):
+            gui._restore_game_controls(after_training=True)
+
+    # ------------------------------------------------------------------
+    # Control del entrenamiento
+    # ------------------------------------------------------------------
+    def _create_agents(self, num_agents):
+        colors = list(COLOR_TO_NAME.keys())
+        names = [COLOR_TO_NAME[c] for c in colors]
+        self.agents = {}
+        for i in range(min(num_agents, len(colors))):
+            self.agents[f"Agente_{names[i]}"] = {
+                'agent': MonopolyAgent(state_size=20, action_size=10),
+                'color': colors[i],
+                'is_rl': True,
+            }
 
     def start_training(self):
+        if self.training_running or (self.training_thread is not None
+                                     and self.training_thread.is_alive()):
+            return
         self.max_episodes = self.episodes_var.get()
         self.training_speed = self.speed_var.get()
-        num_rl = self.num_agents_var.get()
-        num_simple = self.num_simple_var.get()
+        num_agents = self.num_agents_var.get()
 
-        if num_rl < 1:
-            messagebox.showwarning("Advertencia", "Se necesita al menos 1 agente RL")
-            return
-
-        self.agents = {}
-        colors = ["red", "blue", "green", "yellow", "purple", "orange"]
-        for i in range(num_rl):
-            name = f"Agente_RL_{colors[i].title()}"
-            self.agents[name] = {
-                'agent': MonopolyAgent(state_size=8, action_size=10),
-                'color': colors[i],
-                'is_rl': True
-            }
-
-        for i in range(num_simple):
-            name = f"Agente_Simple_{i+1}"
-            c = colors[(num_rl + i) % len(colors)]
-            self.agents[name] = {
-                'agent': SimpleMonopolyAgent(),
-                'color': c,
-                'is_rl': False
-            }
-
-        self.stats_text.delete("1.0", tk.END)
-        self.stats_text.insert("1.0", f"Agentes creados: {', '.join(self.agents.keys())}\n")
-        self.stats_text.insert("end", f"Iniciando {self.max_episodes} episodios...\n")
+        self._create_agents(num_agents)
+        self._reset_stats()
+        self._prepare_stats_text()
 
         self.start_btn.configure(state="disabled")
+        self.pause_btn.configure(state="normal", text="PAUSAR")
         self.stop_btn.configure(state="normal")
+        self.status_label.configure(text="Entrenando...", text_color="#FFD700")
+        self.progress_bar.set(0)
         self.training_running = True
+        self.training_paused = False
+        self._stop_event.clear()
+        self._start_ui_polling()
 
-        self.training_thread = threading.Thread(target=self._run)
-        self.training_thread.daemon = True
+        gui = self.parent_gui
+        if hasattr(gui, '_training_active'):
+            gui._training_active = True
+        if hasattr(gui, '_disable_game_controls'):
+            gui._disable_game_controls()
+
+        self.training_thread = threading.Thread(target=self._run, daemon=True)
         self.training_thread.start()
+
+    def _reset_stats(self):
+        self.episode_count = 0
+        self.training_stats = {
+            'episodes_completed': 0,
+            'wins': {name: 0 for name in self.agents},
+            'rewards': [],
+            'losses': [],
+        }
+        self.action_log = []
+        self._turn_counter = 0
+
+    def _prepare_stats_text(self):
+        self.stats_text.configure(state="normal")
+        self.stats_text.delete("1.0", tk.END)
+        self.stats_text.insert(
+            "1.0", f"Agentes: {', '.join(self.agents.keys())}\n")
+        total = "infinito" if self.max_episodes == 0 else str(self.max_episodes)
+        self.stats_text.insert("end", f"Iniciando {total} episodios...\n")
+        self.stats_text.configure(state="disabled")
+        self.log_text.configure(state="normal")
+        self.log_text.delete("1.0", tk.END)
+        self.log_text.configure(state="disabled")
 
     def stop_training(self):
         self.training_running = False
-        self.start_btn.configure(state="normal")
-        self.stop_btn.configure(state="disabled")
+        self._stop_event.set()
+        if hasattr(self, 'start_btn'):
+            self.start_btn.configure(state="normal")
+        if hasattr(self, 'pause_btn'):
+            self.pause_btn.configure(state="disabled")
+        if hasattr(self, 'stop_btn'):
+            self.stop_btn.configure(state="disabled")
+        if hasattr(self, 'status_label'):
+            self.status_label.configure(
+                text="Detenido", text_color="#F44336")
         self._append_stats("\nEntrenamiento detenido por el usuario\n")
+
+        thread = self.training_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+
+        gui = self.parent_gui
+        if hasattr(gui, '_restore_game_controls'):
+            gui._restore_game_controls(after_training=True)
+
+    def toggle_pause(self):
+        if self.training_paused:
+            self.resume_training()
+            self.pause_btn.configure(text="PAUSAR")
+            self.status_label.configure(text="Entrenando...",
+                                        text_color="#FFD700")
+        else:
+            self.pause_training()
+            self.pause_btn.configure(text="REANUDAR")
+            self.status_label.configure(text="PAUSADO", text_color="#FF9800")
 
     def pause_training(self):
         self.training_paused = True
@@ -180,10 +358,82 @@ class TrainingVisualizer:
         self.training_paused = False
         self._append_stats("\nEntrenamiento REANUDADO\n")
 
-    def _sync_turn_to_gui(self, episode_game, dice1, dice2):
+    # ------------------------------------------------------------------
+    # Bucle de entrenamiento
+    # ------------------------------------------------------------------
+    def _run(self):
+        self._reset_stats()
+        try:
+            infinite = self.max_episodes == 0
+            while ((infinite or self.episode_count < self.max_episodes)
+                   and self.training_running
+                   and not self._stop_event.is_set()):
+                result = self._run_episode()
+                if result is None:
+                    break
+                self.episode_count += 1
+                self.training_stats['episodes_completed'] = self.episode_count
+                if result['winner'] in self.training_stats['wins']:
+                    self.training_stats['wins'][result['winner']] += 1
+                self.training_stats['rewards'].extend(result['rewards'])
+                self.training_stats['losses'].extend(result['losses'])
+                self.action_log.extend(result['action_log'])
+                self._update_display()
+
+                if self.episode_count and self.episode_count % 100 == 0:
+                    self._save_models(episode=self.episode_count)
+
+                if self.main_board_visualization:
+                    self._reset_main_board_after_episode()
+                    for _ in range(10):
+                        if not self.training_running:
+                            break
+                        time.sleep(0.1)
+                else:
+                    time.sleep(self.training_speed / 1000.0)
+        except Exception as exc:
+            self._append_stats(f"Error: {exc}\n")
+        finally:
+            self._save_models()
+            self._finish()
+
+    def _run_episode(self):
+        if not self.agents:
+            return None
+
+        def turn_callback(game, dice1, dice2, last_action):
+            if self.main_board_visualization:
+                self._sync_turn_to_gui(game, dice1, dice2, last_action)
+                time.sleep(max(1, self.training_speed) / 1000.0)
+
+        result = run_training_episode(
+            self.agents,
+            personality=self.personality,
+            max_turns=500,
+            stop_check=lambda: (not self.training_running
+                                or self._stop_event.is_set()),
+            pause_check=lambda: self.training_paused,
+            turn_callback=turn_callback,
+        )
+        return result
+
+    def _sync_turn_to_gui(self, episode_game, dice1, dice2, last_action=""):
         if not self.main_board_visualization:
             return
-        def update():
+        self._turn_counter += 1
+        if self._turn_counter % 4 != 0:
+            return
+        if self._ui_update_pending:
+            return
+        now = time.time()
+        if now - self._last_ui_update < 0.4:
+            return
+        self._ui_update_pending = True
+
+        def update(la=last_action):
+            self._ui_update_pending = False
+            self._last_ui_update = time.time()
+            self._turn_counter = 0
             gui = self.parent_gui
             if not hasattr(gui, 'game') or not gui.game.players:
                 return
@@ -195,234 +445,273 @@ class TrainingVisualizer:
                     gp.in_jail = p.in_jail
                     gp.bankrupt = p.bankrupt
             for pos, eprop in episode_game.properties.items():
-                if eprop.owner is not None and pos in gui.game.properties:
+                if pos not in gui.game.properties:
+                    continue
+                gprop = gui.game.properties[pos]
+                if eprop.owner is not None:
                     owner_idx = episode_game.players.index(eprop.owner)
                     if owner_idx < len(gui.game.players):
-                        gui.game.properties[pos].owner = gui.game.players[owner_idx]
-                    gui.game.properties[pos].houses = eprop.houses
-                elif pos in gui.game.properties:
-                    gui.game.properties[pos].owner = None
-                    gui.game.properties[pos].houses = 0
+                        gprop.owner = gui.game.players[owner_idx]
+                    gprop.houses = eprop.houses
+                else:
+                    gprop.owner = None
+                    gprop.houses = 0
             total = dice1 + dice2
             is_doubles = dice1 == dice2
             gui.dice_label.configure(
-                text=f"🎲 Dados: {dice1} + {dice2} = {total}" + (" (¡DOBLES!)" if is_doubles else ""))
-            gui.draw_players_on_board()
+                text=f"Dados: {dice1} + {dice2} = {total}"
+                     + (" (DOBLES!)" if is_doubles else ""))
+            gui.renderer.draw_players(
+                gui.game.players,
+                get_color_fn=lambda p: p.color,
+                get_jail_fn=lambda p: p.in_jail)
             gui._draw_owner_indicators()
             gui.update_players_display()
-        try:
-            self.parent_gui.root.after(0, update)
-        except:
-            pass
+            if la:
+                gui.append_training_log(la)
 
-    def _run(self):
-        self.episode_count = 0
-        self.training_stats = {
-            'episodes_completed': 0,
-            'wins': {name: 0 for name in self.agents.keys()},
-            'rewards': [],
-            'losses': []
-        }
-        self.action_log = []
+        self._post_ui(update)
 
-        turn_callback = self._sync_turn_to_gui if self.main_board_visualization else None
-        infinite = self.max_episodes == 0
-        try:
-            while (infinite or self.episode_count < self.max_episodes) and self.training_running:
-                while self.training_paused and self.training_running:
-                    time.sleep(0.1)
-                if not self.training_running:
-                    break
-                result = self._run_episode(turn_callback=turn_callback)
-                self.episode_count += 1
-                self.training_stats['episodes_completed'] = self.episode_count
-                if result['winner'] in self.training_stats['wins']:
-                    self.training_stats['wins'][result['winner']] += 1
-                self.training_stats['rewards'].extend(result['rewards'])
-                self.training_stats['losses'].extend(result['losses'])
-                self._update_display()
-                if self.main_board_visualization:
-                    for i in range(5):
-                        if not self.training_running:
-                            break
-                        time.sleep(0.1)
-                else:
-                    time.sleep(self.training_speed / 1000.0)
-        except Exception as e:
-            self._append_stats(f"Error: {e}\n")
-        finally:
-            self._finish()
+    def _reset_main_board_after_episode(self):
+        def ui():
+            gui = self.parent_gui
+            if not hasattr(gui, 'game'):
+                return
+            for p in gui.game.players:
+                p.position = 0
+                p.money = 1500
+                p.in_jail = False
+                p.jail_turns = 0
+                p.bankrupt = False
+                p.properties = []
+                p.get_out_of_jail_cards = 0
+            for pos in list(gui.game.properties.keys()):
+                gui.game.properties[pos].owner = None
+                gui.game.properties[pos].houses = 0
+                gui.game.properties[pos].mortgaged = False
+            gui.game.current_player_index = 0
+            gui.renderer.draw_board()
+            gui.renderer.draw_players(
+                gui.game.players,
+                get_color_fn=lambda p: p.color,
+                get_jail_fn=lambda p: p.in_jail)
+            gui.update_players_display()
+            gui.update_turn_display()
 
-    def _run_episode(self, turn_callback=None):
-        game = MonopolyGame()
-        game.players = []
+        self._post_ui(ui)
 
-        for name, info in self.agents.items():
-            p = Player(name=name, color=info['color'],
-                       is_human=False, is_rl_agent=info['is_rl'])
-            game.players.append(p)
-
-        game.game_started = True
-        game.current_player_index = 0
-
-        max_turns = 500
-        turn_count = 0
-        rewards = []
-        losses = []
-
-        while turn_count < max_turns and not self._game_over(game) and self.training_running:
-            while self.training_paused and self.training_running:
-                time.sleep(0.1)
-            if not self.training_running:
-                break
-
-            cp = game.players[game.current_player_index]
-
-            dice1, dice2 = random.randint(1, 6), random.randint(1, 6)
-            cp.position = (cp.position + dice1 + dice2) % 40
-
-            if cp.position == 30:
-                cp.position = 10
-                cp.in_jail = True
-                cp.jail_turns = 0
-
-            prop = game.get_property_at_position(cp.position)
-            if prop and prop.owner is None and cp.money >= prop.price:
-                game.buy_property(cp, cp.position)
-
-            if cp.is_rl_agent and cp.name in self.agents:
-                info = self.agents[cp.name]
-                if info['is_rl']:
-                    agent = info['agent']
-                    state = agent.get_state_representation(game, cp)
-                    action, log_prob = agent.select_action(state)
-                    reward = self._simulate_action(game, cp)
-                    rewards.append(reward)
-                    agent.store_transition(state, log_prob, reward)
-                    if turn_count % 10 == 0:
-                        agent.update_policy()
-                        if agent.loss_history:
-                            losses.append(agent.loss_history[-1])
-
-            if turn_callback:
-                turn_callback(game, dice1, dice2)
-                time.sleep(max(1, self.training_speed) / 1000.0)
-
-            game.current_player_index = (game.current_player_index + 1) % len(game.players)
-            turn_count += 1
-
-        winner = self._get_winner(game)
-        winner_name = winner.name if winner else "Empate"
-
-        return {'winner': winner_name, 'turns': turn_count, 'rewards': rewards, 'losses': losses}
-
-    def _simulate_action(self, game, player):
-        r = 0
-        if player.money > 1500:
-            r += 20
-        if len(player.properties) > 5:
-            r += 30
-        if player.bankrupt:
-            r -= 200
-        if player.in_jail:
-            r -= 10
-        return r
-
-    def _game_over(self, game):
-        active = [p for p in game.players if not p.bankrupt]
-        return len(active) <= 1
-
-    def _get_winner(self, game):
-        active = [p for p in game.players if not p.bankrupt]
-        if len(active) == 1:
-            return active[0]
-        if active:
-            return max(active, key=lambda p: p.money + sum(prop.price for prop in p.properties))
-        return None
-
+    # ------------------------------------------------------------------
+    # Estadísticas y cierre
+    # ------------------------------------------------------------------
     def _update_display(self):
         def ui():
             total = "∞" if self.max_episodes == 0 else str(self.max_episodes)
-            text = f"=== EPISODIO {self.training_stats['episodes_completed']}/{total} ===\n\n"
-            text += "Victorias:\n"
-            sorted_wins = sorted(self.training_stats['wins'].items(), key=lambda x: -x[1])
+            completed = self.training_stats['episodes_completed']
+            text = f"EPISODIO {completed}/{total}\n\nVICTORIAS:\n"
+            sorted_wins = sorted(self.training_stats['wins'].items(),
+                                 key=lambda x: -x[1])
             for name, wins in sorted_wins:
-                pct = (wins / max(self.training_stats['episodes_completed'], 1)) * 100
-                text += f"  {name}: {wins} ({pct:.1f}%)\n"
+                pct = (wins / max(completed, 1)) * 100
+                bar = "█" * int(pct / 5) + "░" * (20 - int(pct / 5))
+                text += f"  {name}: {wins} ({pct:.1f}%) {bar}\n"
             if self.training_stats['rewards']:
-                avg = sum(self.training_stats['rewards']) / len(self.training_stats['rewards'])
-                text += f"\nRecompensa promedio: {avg:.2f}\n"
+                avg = (sum(self.training_stats['rewards'])
+                       / len(self.training_stats['rewards']))
+                text += f"\nRecompensa media por turno: {avg:.0f}\n"
             if self.training_stats['losses']:
-                avg = sum(self.training_stats['losses']) / len(self.training_stats['losses'])
-                text += f"Perdida promedio: {avg:.4f}\n"
+                avg = (sum(self.training_stats['losses'])
+                       / len(self.training_stats['losses']))
+                text += f"\nPerdida promedio: {avg:.6f}\n"
+
             if hasattr(self, 'stats_text'):
+                self.stats_text.configure(state="normal")
                 self.stats_text.delete("1.0", tk.END)
                 self.stats_text.insert("1.0", text)
-            print(text)
-        self.parent_gui.root.after(0, ui)
+                self.stats_text.configure(state="disabled")
+
+            if hasattr(self, 'log_text') and self.action_log:
+                self.log_text.configure(state="normal")
+                self.log_text.delete("1.0", tk.END)
+                for entry in self.action_log[-50:]:
+                    self.log_text.insert("end", f"{entry}\n")
+                self.log_text.configure(state="disabled")
+
+            if hasattr(self, 'progress_bar') and self.max_episodes > 0:
+                self.progress_bar.set(
+                    min(1.0, completed / self.max_episodes))
+
+            if hasattr(self, 'status_label'):
+                self.status_label.configure(
+                    text=f"Episodio {completed} completado",
+                    text_color="#4CAF50")
+
+        self._post_ui(ui)
 
     def _append_stats(self, text):
         def ui():
             if hasattr(self, 'stats_text'):
+                self.stats_text.configure(state="normal")
                 self.stats_text.insert("end", text)
-            print(text)
-        self.parent_gui.root.after(0, ui)
+                self.stats_text.configure(state="disabled")
+
+        self._post_ui(ui)
 
     def _finish(self):
         def ui():
             self.training_running = False
+            self._ui_polling = False
             if hasattr(self, 'start_btn'):
                 self.start_btn.configure(state="normal")
             if hasattr(self, 'stop_btn'):
                 self.stop_btn.configure(state="disabled")
-            text = f"\nENTRENAMIENTO COMPLETADO\n"
+            if hasattr(self, 'pause_btn'):
+                self.pause_btn.configure(state="disabled")
+            if hasattr(self, 'progress_bar'):
+                self.progress_bar.set(1.0)
+            if hasattr(self, 'status_label'):
+                self.status_label.configure(
+                    text="Entrenamiento completado", text_color="#FFD700")
+
             total = "∞" if self.max_episodes == 0 else str(self.max_episodes)
-            text += f"Episodios: {self.training_stats['episodes_completed']}/{total}\n"
-            text += "Resultados finales:\n"
-            sorted_wins = sorted(self.training_stats['wins'].items(), key=lambda x: -x[1])
+            completed = self.training_stats['episodes_completed']
+            text = "\nENTRENAMIENTO COMPLETADO\n"
+            text += f"Episodios: {completed}/{total}\n\nRESULTADOS FINALES:\n"
+            sorted_wins = sorted(self.training_stats['wins'].items(),
+                                 key=lambda x: -x[1])
             for i, (name, wins) in enumerate(sorted_wins, 1):
-                pct = (wins / max(self.training_stats['episodes_completed'], 1)) * 100
-                text += f"  {i}. {name}: {wins} ({pct:.1f}%)\n"
+                pct = (wins / max(completed, 1)) * 100
+                text += f"  {i}. {name}: {wins} victorias ({pct:.1f}%)\n"
+
             if hasattr(self, 'stats_text'):
+                self.stats_text.configure(state="normal")
                 self.stats_text.insert("end", text)
-            print(text)
-            self._save_models()
-        self.parent_gui.root.after(0, ui)
+                self.stats_text.configure(state="disabled")
+            if hasattr(self, 'log_text') and self.action_log:
+                self.log_text.configure(state="normal")
+                self.log_text.insert("end", "\n--- FIN DEL ENTRENAMIENTO ---\n")
+                self.log_text.insert(
+                    "end", f"Total de acciones registradas: {len(self.action_log)}\n")
+                self.log_text.configure(state="disabled")
 
-    def _save_models(self):
+            gui = self.parent_gui
+            if hasattr(gui, '_restore_game_controls'):
+                gui._restore_game_controls(after_training=True)
+            if hasattr(gui, '_training_active'):
+                gui._training_active = False
+            self._ui_polling = False
+
+        self._post_ui(ui)
+
+    def _save_models(self, episode=None):
+        save_dir = ensure_model_dir()
+        ep_label = str(episode) if episode is not None else "final"
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
         for name, info in self.agents.items():
-            if info['is_rl']:
-                try:
-                    fname = f"trained_agent_{name.replace(' ', '_')}.pth"
-                    info['agent'].save_model(fname)
-                    self._append_stats(f"Modelo guardado: {fname}\n")
-                except Exception as e:
-                    self._append_stats(f"Error guardando {name}: {e}\n")
+            if not info.get('is_rl'):
+                continue
+            try:
+                fname = os.path.join(
+                    save_dir,
+                    model_filename(name, ep_label, self.personality, timestamp),
+                )
+                info['agent'].save_model(
+                    fname,
+                    episodes=self.episode_count,
+                    personality=self.personality,
+                    win_rate=self.training_stats['wins'].get(name, 0)
+                    / max(self.episode_count, 1),
+                )
+                self._append_stats(
+                    f"Modelo guardado: {os.path.basename(fname)}\n")
+            except Exception as exc:
+                self._append_stats(f"Error guardando {name}: {exc}\n")
 
-    def start_training_on_main_board(self, episodes=1):
+    def load_saved_agents(self, model_dir=None):
+        """Carga el mejor modelo compatible de cada color."""
+        colors = list(COLOR_TO_NAME.keys())
+        loaded = {}
+        for color in colors:
+            agent, path = load_agent_for_color(color, model_dir)
+            if agent is not None:
+                loaded[f"Agente_{COLOR_TO_NAME[color]}"] = {
+                    'agent': agent,
+                    'color': color,
+                    'is_rl': True,
+                    'model_path': str(path),
+                }
+        if not loaded:
+            return False
+        self.agents = loaded
+        return True
+
+    def start_training_on_main_board(self, episodes=1, num_agents=4,
+                                     personality="Balanceado",
+                                     load_existing=False):
+        if self.training_running or (self.training_thread is not None
+                                     and self.training_thread.is_alive()):
+            return False
+        self.personality = personality
         self.max_episodes = episodes
-        self.episode_count = 0
-        if not self.agents:
-            self.agents = {
-                "Agente_RL_Rojo": {'agent': MonopolyAgent(state_size=8, action_size=10), 'color': 'red', 'is_rl': True},
-                "Agente_RL_Azul": {'agent': MonopolyAgent(state_size=8, action_size=10), 'color': 'blue', 'is_rl': True},
-                "Agente_Simple_1": {'agent': SimpleMonopolyAgent(), 'color': 'green', 'is_rl': False},
-                "Agente_Simple_2": {'agent': SimpleMonopolyAgent(), 'color': 'yellow', 'is_rl': False}
-            }
+        self.training_paused = False
+        self._stop_event.clear()
+
+        colors = list(COLOR_TO_NAME.keys())
+        requested = min(int(num_agents), len(colors))
+        rebuild = (load_existing or not self.agents
+                   or len(self.agents) != requested)
+        if rebuild:
+            self.agents = {}
+            if load_existing:
+                for color in colors[:requested]:
+                    agent, path = load_agent_for_color(color)
+                    if agent is not None:
+                        self.agents[f"Agente_{COLOR_TO_NAME[color]}"] = {
+                            'agent': agent,
+                            'color': color,
+                            'is_rl': True,
+                            'model_path': str(path),
+                        }
+            for color in colors[:requested]:
+                name = f"Agente_{COLOR_TO_NAME[color]}"
+                if name not in self.agents:
+                    self.agents[name] = {
+                        'agent': MonopolyAgent(state_size=20, action_size=10),
+                        'color': color,
+                        'is_rl': True,
+                    }
+
+        self._reset_stats()
         gui = self.parent_gui
-        gui.game.players = []
+        gui.game.reset()
+        gui.game.game_started = True
+        gui.game.current_player_index = 0
+        gui._game_generation = getattr(gui, '_game_generation', 0) + 1
+        gui._game_over_shown = False
+        gui._agent_turn_scheduled = False
+        gui._agent_turn_active = False
+        gui.last_dice_roll = (0, 0)
         for name, info in self.agents.items():
-            p = Player(name=name, color=info['color'],
-                       is_human=False, is_rl_agent=info['is_rl'])
-            gui.game.players.append(p)
+            player = Player(name=name, color=info['color'],
+                            is_human=False, is_rl_agent=info['is_rl'])
+            gui.game.players.append(player)
+
         def draw_initial():
+            gui.dice_label.configure(text="Dados: - -")
+            gui.draw_board()
             gui.draw_players_on_board()
             gui.update_players_display()
             gui.update_turn_display()
+
         gui.root.after(0, draw_initial)
         self.training_running = True
+        self._start_ui_polling()
         if hasattr(gui, 'training_visualization_enabled'):
             gui.training_visualization_enabled = True
-        self.training_thread = threading.Thread(target=self._run)
-        self.training_thread.daemon = True
+        if hasattr(gui, '_training_active'):
+            gui._training_active = True
+        if hasattr(gui, '_disable_game_controls'):
+            gui._disable_game_controls()
+
+        self.training_thread = threading.Thread(target=self._run, daemon=True)
         self.training_thread.start()
+        return True

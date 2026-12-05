@@ -4,14 +4,11 @@ Monopoly Game - Aplicación de escritorio
 Recreación completa del juego clásico Monopoly
 """
 
-import tkinter as tk
-from tkinter import ttk, messagebox
 import random
-import json
 from typing import List, Dict, Optional
 from dataclasses import dataclass, field
 from enum import Enum
-from game_data import BOARD_PROPERTIES, CHANCE_CARDS, COMMUNITY_CHEST_CARDS, GAME_CONFIG
+from .data import BOARD_PROPERTIES, CHANCE_CARDS, COMMUNITY_CHEST_CARDS, GAME_CONFIG
 
 
 class PropertyType(Enum):
@@ -93,6 +90,17 @@ class MonopolyGame:
         """Inicializa las cartas de Caja de Comunidad"""
         return COMMUNITY_CHEST_CARDS.copy()
 
+    def reset(self):
+        """Reinicia por completo el estado de una partida."""
+        self.players = []
+        self.current_player_index = 0
+        self.properties = self.initialize_properties()
+        self.chance_cards = self.initialize_chance_cards()
+        self.community_chest_cards = self.initialize_community_chest_cards()
+        self.game_started = False
+        random.shuffle(self.chance_cards)
+        random.shuffle(self.community_chest_cards)
+
     def can_buy_property(self, player: Player, position: int) -> bool:
         """Verifica si un jugador puede comprar una propiedad"""
         if position not in self.properties:
@@ -139,15 +147,19 @@ class MonopolyGame:
 
         return 0
 
-    def pay_rent(self, player: Player, property_obj: Property, dice_roll: int = 0) -> bool:
-        """Paga el alquiler de una propiedad"""
+    def pay_rent(self, player: Player, property_obj: Property, dice_roll: int = 0,
+                 multiplier: int = 1) -> bool:
+        """Paga el alquiler de una propiedad."""
         if property_obj.owner == player or property_obj.owner is None:
             return True
 
-        rent = self.calculate_rent(property_obj)
+        rent = self.calculate_rent(property_obj) * max(1, multiplier)
 
-        # Para servicios públicos, multiplicar por dados
+        # Para servicios públicos, multiplicar por dados. Si no hay tirada
+        # disponible se usa un valor medio para no cobrar $0.
         if property_obj.property_type == PropertyType.UTILITY:
+            if dice_roll <= 0:
+                dice_roll = 7
             rent *= dice_roll
 
         if player.money >= rent:
@@ -177,23 +189,25 @@ class MonopolyGame:
         return total_in_group == owned_in_group
 
     def draw_chance_card(self, player: Player) -> Dict:
-        """Saca una carta de Suerte y la procesa"""
+        """Saca una carta de Suerte. Cartas jail_free NO se devuelven al mazo."""
         if not self.chance_cards:
             self.chance_cards = self.initialize_chance_cards()
             random.shuffle(self.chance_cards)
 
         card = self.chance_cards.pop(0)
-        self.chance_cards.append(card)  # Devolver al final del mazo
+        if card.get("action") != "jail_free":
+            self.chance_cards.append(card)
         return card
 
     def draw_community_chest_card(self, player: Player) -> Dict:
-        """Saca una carta de Caja de Comunidad y la procesa"""
+        """Saca una carta de Caja de Comunidad. Cartas jail_free NO se devuelven al mazo."""
         if not self.community_chest_cards:
             self.community_chest_cards = self.initialize_community_chest_cards()
             random.shuffle(self.community_chest_cards)
 
         card = self.community_chest_cards.pop(0)
-        self.community_chest_cards.append(card)  # Devolver al final del mazo
+        if card.get("action") != "jail_free":
+            self.community_chest_cards.append(card)
         return card
 
     def process_card_action(self, player: Player, card: Dict) -> str:
@@ -204,6 +218,8 @@ class MonopolyGame:
         if action == "money":
             amount = card["amount"]
             player.money += amount
+            if player.money < 0:
+                player.bankrupt = True
             if amount > 0:
                 message += f"\n\n¡Recibiste ${amount}!"
             else:
@@ -212,18 +228,19 @@ class MonopolyGame:
         elif action == "move_to":
             old_position = player.position
             player.position = card["position"]
-            # Si pasó por la salida
             if player.position < old_position or player.position == 0:
                 player.money += 200
                 message += "\n\nPasaste por la Salida: +$200"
 
         elif action == "move_relative":
+            old_position = player.position
             player.position = (player.position + card["spaces"]) % 40
+            if card["spaces"] > 0 and player.position < old_position:
+                player.money += 200
+                message += "\n\nPasaste por la Salida: +$200"
 
         elif action == "go_to_jail":
-            player.in_jail = True
-            player.jail_turns = 0
-            player.position = 10
+            self.send_to_jail(player)
             message += "\n\n¡Vas a la cárcel!"
 
         elif action == "jail_free":
@@ -236,22 +253,32 @@ class MonopolyGame:
             hotels = sum(1 for prop in player.properties if prop.houses == 5)
             cost = houses * card["house_cost"] + hotels * card["hotel_cost"]
             player.money -= cost
+            if player.money < 0:
+                player.bankrupt = True
             message += f"\n\nPagaste ${cost} en reparaciones"
 
         elif action == "pay_all_players":
             amount = card["amount"]
             for other_player in self.players:
                 if other_player != player and not other_player.bankrupt:
-                    player.money -= amount
-                    other_player.money += amount
+                    if player.money >= amount:
+                        player.money -= amount
+                        other_player.money += amount
+                    else:
+                        player.bankrupt = True
+                        break
             message += f"\n\nPagaste ${amount} a cada jugador"
 
         elif action == "collect_from_all":
             amount = card["amount"]
             for other_player in self.players:
                 if other_player != player and not other_player.bankrupt:
-                    other_player.money -= amount
-                    player.money += amount
+                    if other_player.money >= amount:
+                        other_player.money -= amount
+                        player.money += amount
+                    else:
+                        player.money += other_player.money
+                        other_player.money = 0
             message += f"\n\nCobraste ${amount} de cada jugador"
 
         elif action == "move_to_nearest":
@@ -260,14 +287,13 @@ class MonopolyGame:
             if rtype == "railroad":
                 rail_positions = [p for p, d in BOARD_PROPERTIES.items() if d.get("type") == "railroad"]
                 nearest = min(rail_positions, key=lambda rp: (rp - pos) % 40 if (rp - pos) % 40 != 0 else 40)
-                if (nearest - pos) % 40 < 40:
-                    if nearest < pos or nearest == 0:
-                        player.money += 200
-                        message += "\n\nPasaste por la Salida: +$200"
-                    player.position = nearest
-                    message += f"\n\nTe mueves a {BOARD_PROPERTIES[nearest]['name']}"
-                    if "multiplier" in card:
-                        message += f" (pagarás el doble de alquiler)"
+                if nearest < pos or nearest == 0:
+                    player.money += 200
+                    message += "\n\nPasaste por la Salida: +$200"
+                player.position = nearest
+                message += f"\n\nTe mueves a {BOARD_PROPERTIES[nearest]['name']}"
+                if "multiplier" in card:
+                    message += " (pagarás el doble de alquiler)"
             elif rtype == "utility":
                 util_positions = [p for p, d in BOARD_PROPERTIES.items() if d.get("type") == "utility"]
                 nearest = min(util_positions, key=lambda up: (up - pos) % 40 if (up - pos) % 40 != 0 else 40)
@@ -285,12 +311,11 @@ class MonopolyGame:
         player.jail_turns = 0
         player.position = 10
 
-    def try_leave_jail(self, player: Player, dice1: int, dice2: int, pay_fine: bool = False) -> tuple:
+    def try_leave_jail(self, player: Player, dice1: int, dice2: int, pay_fine: bool = False, use_card: bool = False) -> tuple:
         """Intenta salir de la cárcel. Retorna (success, message)"""
         if not player.in_jail:
             return (True, "")
 
-        # Opción 1: Pagar multa
         if pay_fine:
             if player.money >= 50:
                 player.money -= 50
@@ -300,23 +325,18 @@ class MonopolyGame:
             else:
                 return (False, "No tienes suficiente dinero para pagar la multa")
 
-        # Opción 2: Usar carta de salir de la cárcel
-        if player.get_out_of_jail_cards > 0:
+        if use_card and player.get_out_of_jail_cards > 0:
             player.get_out_of_jail_cards -= 1
             player.in_jail = False
             player.jail_turns = 0
             return (True, "Usaste tu carta para salir de la cárcel")
 
-        # Opción 3: Sacar dobles
         if dice1 == dice2:
             player.in_jail = False
             player.jail_turns = 0
             return (True, "¡Sacaste dobles! Sales de la cárcel")
 
-        # No salió
         player.jail_turns += 1
-
-        # Después de 3 turnos, debe pagar
         if player.jail_turns >= 3:
             if player.money >= 50:
                 player.money -= 50
@@ -354,6 +374,11 @@ class MonopolyGame:
 
         if property_obj.houses > min_houses:
             return False
+
+        # Para hotel (5), todas las propiedades deben tener maximo de casas (4)
+        if property_obj.houses == 4:
+            if any(p.houses < 4 for p in group_properties):
+                return False
 
         # Verificar dinero
         if player.money < property_obj.house_cost:
@@ -430,11 +455,56 @@ class MonopolyGame:
         return True
 
 
-    def auction_property(self, property_obj: Property) -> tuple:
-        """Subasta una propiedad entre todos los jugadores no bankrupt.
-        Retorna (winner_player, winning_bid) o (None, 0) si nadie compra.
+    def get_net_worth(self, player: Player) -> int:
+        """Valor neto: efectivo + precio de propiedades - hipotecas."""
+        total = player.money
+        for prop in player.properties:
+            total += prop.price
+            if prop.mortgaged:
+                total -= prop.price // 2
+        return total
+
+    def bankrupt_player(self, player: Player, creditor: Optional[Player] = None):
+        """Marca a un jugador en bancarrota y transfiere sus propiedades.
+
+        Si hay acreedor, las propiedades pasan a él; si no, vuelven al banco.
+        Es idempotente: si el jugador ya estaba marcado como bankrupt pero
+        conserva propiedades (por ejemplo, una carta lo marcó antes), se
+        limpian igualmente para no dejar estado inconsistente.
         """
-        active = [p for p in self.players if not p.bankrupt and p.money > 0]
+        if player.bankrupt and not player.properties and player.money <= 0:
+            return
+        player.bankrupt = True
+        player.money = 0
+        for prop in list(player.properties):
+            player.properties.remove(prop)
+            if creditor is not None and not creditor.bankrupt:
+                prop.owner = creditor
+                creditor.properties.append(prop)
+            else:
+                prop.owner = None
+                prop.houses = 0
+                prop.mortgaged = False
+
+    def auction_property(self, property_obj: Property,
+                         bidders: Optional[List[Player]] = None) -> tuple:
+        """Calcula la mejor puja de los agentes sin mutar el estado.
+
+        ``bidders`` permite limitar la subasta (por ejemplo, solo agentes;
+        los humanos introducen su puja desde la GUI). Si es ``None`` se
+        consideran todos los jugadores activos.
+
+        Retorna ``(winner_player, winning_bid)`` o ``(None, 0)``.
+        La transacción se aplica después con :meth:`apply_auction_result`.
+        """
+        if property_obj.owner is not None:
+            return (None, 0)
+
+        if bidders is None:
+            active = [p for p in self.players if not p.bankrupt and p.money > 0]
+        else:
+            active = [p for p in bidders
+                      if not p.bankrupt and p.money > 0]
         if not active:
             return (None, 0)
         winner = None
@@ -453,11 +523,23 @@ class MonopolyGame:
                 winner = bidder
                 winning_bid = bid
         if winner and winning_bid >= int(property_obj.price * 0.25):
-            winner.money -= winning_bid
-            property_obj.owner = winner
-            winner.properties.append(property_obj)
             return (winner, winning_bid)
         return (None, 0)
+
+    def apply_auction_result(self, property_obj: Property,
+                             winner: Player, winning_bid: int) -> bool:
+        """Aplica una subasta ya decidida, cobrando una sola vez."""
+        if winner is None or winning_bid <= 0:
+            return False
+        if property_obj.owner is not None or winner.bankrupt:
+            return False
+        if winner.money < winning_bid:
+            return False
+        winner.money -= winning_bid
+        property_obj.owner = winner
+        if property_obj not in winner.properties:
+            winner.properties.append(property_obj)
+        return True
 
 if __name__ == "__main__":
     # Inicializar el juego

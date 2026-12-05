@@ -1,184 +1,181 @@
-# 🎲 Monopoly Game - Aplicación de Escritorio
+# 🎲 Monopoly - MonipoliAgent
 
-[![Python](https://img.shields.io/badge/Python-3.7+-blue.svg)](https://python.org)
-[![Tkinter](https://img.shields.io/badge/GUI-Tkinter-green.svg)](https://docs.python.org/3/library/tkinter.html)
+Juego de Monopoly para escritorio con agentes de aprendizaje por refuerzo
+(REINFORCE + LSTM). Interfaz en español, 2–10 jugadores y entrenamiento real
+sobre el motor del juego.
+
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://python.org)
+[![GUI](https://img.shields.io/badge/GUI-CustomTkinter-green.svg)](https://github.com/TomSchimansky/CustomTkinter)
 [![License](https://img.shields.io/badge/License-Educational-yellow.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 
-¡Bienvenido al juego clásico **Monopoly** recreado como una aplicación de escritorio nativa para Windows!
+## Características
 
-## 📸 Capturas de Pantalla
+- Tablero completo de Monopoly con 40 casillas y 2–10 jugadores.
+- Compra, alquiler, ferrocarriles, servicios, cárcel, impuestos y cartas.
+- Casas y hoteles, hipotecas y deshipotecas, venta de casas.
+- Subastas cuando un jugador rechaza comprar una propiedad.
+- Intercambios de propiedades y dinero entre jugadores.
+- Agentes RL que juegan solos, cargados desde `agents/*.pth`.
+- Entrenamiento visual en el tablero principal o por consola.
+- Reinicio limpio de partida sin cerrar la aplicación.
+- Opciones persistentes (animación de dados, velocidad, último número de jugadores).
 
-*Próximamente: Capturas de pantalla del juego en acción*
+## Instalación
 
-## 🎮 Características
+Requiere **Python 3.10 o superior**. En Windows lo más rápido es:
 
-- **Interfaz gráfica completa** con tablero visual del Monopoly
-- **2-10 jugadores** pueden jugar simultáneamente
-- **Todas las mecánicas clásicas**:
-  - Movimiento con dados
-  - Compra y venta de propiedades
-  - Construcción de casas y hoteles
-  - Cartas de Suerte y Caja de Comunidad
-  - Sistema de cárcel
-  - Impuestos y multas
-  - Detección de bancarrota y victoria
-- **Agentes de aprendizaje por refuerzo** entrenables visualmente
-  - Entrenamiento de agentes RL con interfaz visual
-  - Algoritmo REINFORCE con redes neuronales
-  - Visualización en tiempo real de acciones de agentes
-  - Tablero interactivo con movimiento de jugadores
-  - Estadísticas detalladas con scroll
-  - Registro de acciones tomadas por agentes
-  - Visualización directa en el tablero principal
-  - Hasta 10 jugadores en simulaciones de entrenamiento
-  - Sin límite de agentes RL entrenables
+```bat
+install.bat
+```
 
-## 🚀 Cómo ejecutar el juego
+El instalador crea `venv/` e instala las dependencias. Manualmente:
 
-### Opción 1: Ejecutar directamente
-1. Asegúrate de tener Python 3.7 o superior instalado
-2. Navega al directorio del juego
-3. Ejecuta: `python main.py`
+```bat
+python -m venv venv
+call venv\Scripts\activate.bat
+pip install -r requirements.txt
+pip install -r requirements-train.txt
+pip install -r requirements-dev.txt
+```
 
-### Opción 2: Ejecutar desde el archivo principal
-- Doble clic en `main.py` (si tienes Python configurado)
+- `requirements.txt`: juego (CustomTkinter, NumPy).
+- `requirements-train.txt`: PyTorch para agentes y entrenamiento.
+- `requirements-dev.txt`: pytest.
 
-### Opción 3: Entrenar agentes RL
-1. Ejecuta: `python launch_training.py`
-2. Selecciona "Entrenamiento Visual" en la interfaz
-3. Configura los parámetros y agentes a entrenar
-4. Haz clic en "Iniciar Entrenamiento"
+El juego funciona sin PyTorch; en ese caso los agentes RL quedan desactivados.
 
-## 🎯 Cómo jugar
+## Jugar
 
-1. **Configurar jugadores**: 
-   - Haz clic en "Configurar Jugadores"
-   - Ingresa el número de jugadores (2-6)
-   - Introduce los nombres de cada jugador
+```bat
+Iniciar_Monopoly.bat
+```
 
-2. **Jugar**:
-   - Cada jugador por turno hace clic en "Lanzar Dados"
-   - El jugador se mueve automáticamente en el tablero
-   - Sigue las instrucciones en pantalla
-   - Haz clic en "Terminar Turno" cuando termines
+o directamente:
 
-3. **Mecánicas del juego**:
-   - **Salida**: Cobra $200 al pasar por ella
-   - **Propiedades**: Puedes comprarlas si no tienen dueño
-   - **Alquiler**: Pagas al dueño si caes en su propiedad
-   - **Cárcel**: Puedes ser enviado por cartas o casillas especiales
-   - **Cartas**: Sigue las instrucciones de las cartas de Suerte y Caja de Comunidad
+```bat
+venv\Scripts\python.exe main.py
+```
 
-## 📁 Estructura del proyecto
+1. Pulsa **Configurar Jugadores** y elige 2–10 jugadores.
+2. Marca como **Agente RL** los jugadores que quieras que controle la IA.
+3. Pulsa **Lanzar Dados** y usa los botones de acción:
+   - **Comprar** propiedad.
+   - **Pasar** / rechazar compra (activa la subasta).
+   - **Construir** casa u hotel.
+   - **Hipotecar** / **Deshipotecar**.
+   - **Vender Casa**.
+   - **Intercambiar** propiedades y dinero.
+4. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
+
+## Entrenamiento
+
+### Visual (interfaz)
+
+```bat
+venv\Scripts\python.exe launch_training.py
+```
+
+Elige **Entrenamiento Visual** para ver la partida en el tablero principal, o
+**Entrenamiento en Segundo Plano** para abrir una consola aparte.
+
+### Consola
+
+```bat
+venv\Scripts\python.exe train_agents_visual.py --episodes 500 --agents 4
+venv\Scripts\python.exe train_agents_visual.py --episodes 0 --agents 4 --load-existing
+```
+
+- `--episodes 0` entrena hasta pulsar `Ctrl+C`.
+- `--load-existing` continúa desde el mejor modelo compatible de cada color.
+- Cada sesión guarda checkpoints en `agents/`.
+
+También puedes usar `entrenar_agentes.py` para un menú interactivo.
+
+### Modelos
+
+Los checkpoints se guardan en `agents/` con nombres como:
+
+```
+Agente_Rojo_ep200_Balanceado_20260608_180552.pth
+Agente_Azul_final_Balanceado_20260608_180553.pth
+```
+
+- El juego carga automáticamente el **mejor checkpoint de cada color**
+  (mayor número de episodios; `final` cuenta como el mejor).
+- Son compatibles los modelos con `state_size=20`, `action_size=10` y
+  arquitectura `lstm_v1` (claves `input_layer.weight`, etc.).
+- Los checkpoints antiguos con claves `network.0.weight` **no** son compatibles.
+- `agents/*.pth` está ignorado por Git para no versionar cientos de MB.
+
+## Pruebas
+
+```bat
+venv\Scripts\python.exe -m pytest -q
+```
+
+Cubren motor, alquileres, cárcel, casas, hipotecas, bancarrota, subastas,
+intercambios, reinicio, agente RL, checkpoints, entorno de entrenamiento,
+opciones y smoke tests de GUI/entrenamiento.
+
+## Crear un ejecutable
+
+```bat
+venv\Scripts\python.exe build_exe.py
+```
+
+Genera `dist/MonipoliAgent.exe` sin PyTorch (juego humano). Para incluir los
+agentes RL:
+
+```bat
+venv\Scripts\python.exe build_exe.py --with-torch --onedir
+```
+
+Copia los `.pth` que quieras usar a `dist/agents/`.
+
+## Estructura del proyecto
 
 ```
 monipoliagent/
-├── main.py                     # Archivo principal para ejecutar
-├── monopoly_game.py            # Lógica principal del juego
-├── game_gui.py                 # Interfaz gráfica
-├── game_data.py                # Datos del juego (propiedades, cartas)
-├── requirements.txt            # Dependencias (opcional)
-├── launch_training.py          # Lanzador del entorno de entrenamiento
-├── train_agents_visual.py      # Entrenamiento de agentes con visualización
-├── demo_training.py            # Demo de entrenamiento
+├── main.py                     # Punto de entrada del juego
+├── launch_training.py          # Lanzador de entrenamiento visual
+├── train_agents_visual.py      # Entrenador real por consola
+├── entrenar_agentes.py         # Menú de entrenamiento
+├── build_exe.py                # Empaquetado con PyInstaller
+├── install.bat                 # Instalación de dependencias
+├── Iniciar_Monopoly.bat        # Inicio rápido en Windows
+├── requirements*.txt
 ├── game/
-│   ├── training_visualizer.py  # Visualizador de entrenamiento
-│   └── ...                     # Otros módulos del juego
+│   ├── engine.py               # Reglas: propiedades, alquileres, bancarrota
+│   ├── actions.py              # Espacio de acciones y máscaras legales
+│   ├── trading.py              # Validación y ejecución de intercambios
+│   ├── data.py                 # Tablero, cartas y configuración
+│   ├── gui.py                  # Interfaz principal
+│   ├── board_renderer.py       # Dibujo del tablero
+│   ├── training_env.py         # Episodios headless con reglas reales
+│   ├── training_visualizer.py  # Entrenamiento visual en el tablero
+│   ├── rewards.py              # Recompensas y personalidades
+│   ├── settings.py             # Persistencia de opciones
+│   └── ui_theme.py             # Colores y estilos
 ├── models/
-│   ├── monopoly_agent.py       # Implementación de agentes RL
-│   └── ...                     # Otros modelos
-├── documents/
-│   └── ENTRENAMIENTO_RL.md     # Documentación de entrenamiento
-└── README.md                  # Este archivo
+│   ├── monopoly_agent.py       # Red LSTM + REINFORCE
+│   └── model_store.py          # Descubrimiento y carga de checkpoints
+├── agents/                     # Checkpoints .pth (no versionados)
+├── tests/                      # pytest
+└── documents/                  # Notas históricas de desarrollo
 ```
 
-## 🛠️ Tecnologías utilizadas
+## Documentación
 
-- **Python 3.7+**
-- **Tkinter** (incluido con Python) - Para la interfaz gráfica
-- **CustomTkinter** - Interfaz moderna y mejorada
-- **PyTorch** - Para implementación de agentes de aprendizaje por refuerzo
-- **Librerías estándar**: random, json, dataclasses, enum
+El README es la guía vigente. Los archivos de `documents/` son notas
+históricas de versiones anteriores y pueden mencionar módulos que ya no
+existen (`game_gui.py`, `monopoly_game.py`, `game_data.py`).
 
-## 🎨 Características de la interfaz
+## Licencia
 
-- **Tablero visual** con todas las casillas del Monopoly clásico
-- **Panel de jugadores** con información en tiempo real
-- **Controles intuitivos** para lanzar dados y gestionar turnos
-- **Colores distintivos** para cada jugador
-- **Información del turno** y estado del juego
-
-## 🔧 Personalización
-
-Puedes modificar fácilmente:
-- **Propiedades**: Edita `game_data.py` para cambiar precios y alquileres
-- **Cartas**: Modifica las cartas de Suerte y Caja de Comunidad
-- **Reglas**: Ajusta las reglas en `monopoly_game.py`
-- **Interfaz**: Personaliza colores y diseño en `game_gui.py`
-
-## 📋 Próximas características (en desarrollo)
-
-- [ ] Sistema completo de compra/venta de propiedades
-- [ ] Construcción de casas y hoteles
-- [ ] Implementación completa de todas las cartas
-- [ ] Sistema de hipotecas
-- [ ] Sonidos y efectos visuales
-- [ ] Guardado y carga de partidas
-- [ ] Modo multijugador en red
-- [ ] Temas personalizables
-- [ ] Algoritmos de RL avanzados (PPO, A3C)
-- [ ] Entrenamiento multi-agente competitivo
-
-## 🐛 Reportar problemas
-
-Si encuentras algún error o tienes sugerencias, por favor:
-1. Describe el problema detalladamente
-2. Incluye los pasos para reproducirlo
-3. Menciona tu versión de Python y sistema operativo
-
-## 📜 Licencia
-
-Este proyecto es una recreación educativa del juego Monopoly. 
-Monopoly es una marca registrada de Hasbro.
-
-## 🎉 ¡Disfruta el juego!
-
-¡Que tengas suerte comprando propiedades y construyendo tu imperio inmobiliario!
-
-## 🤝 Contribuciones
-
-¡Las contribuciones son bienvenidas! Si quieres mejorar el juego:
-
-1. Fork el repositorio
-2. Crea una rama para tu feature (`git checkout -b feature/AmazingFeature`)
-3. Commit tus cambios (`git commit -m 'Add some AmazingFeature'`)
-4. Push a la rama (`git push origin feature/AmazingFeature`)
-5. Abre un Pull Request
-
-## 📝 Roadmap
-
-- [ ] Sistema completo de construcción de casas y hoteles
-- [ ] Implementación completa de todas las cartas
-- [ ] Sistema de hipotecas
-- [ ] Sonidos y efectos visuales
-- [ ] Guardado y carga de partidas
-- [ ] Modo multijugador en red
-- [ ] Temas personalizables
-- [ ] Soporte para otros idiomas
-- [ ] Mejoras en algoritmos de RL
-- [ ] Dashboard de análisis de entrenamiento
-
-## 📄 Licencia
-
-Este proyecto es una recreación educativa del juego Monopoly. 
-**Monopoly** es una marca registrada de **Hasbro**.
-
-Este proyecto se distribuye bajo una licencia educativa. Ver `LICENSE` para más información.
-
-## 👨‍💻 Autor
-
-Creado por **Infor-Mayo** - [GitHub](https://github.com/Infor-Mayo)
+Recreación educativa de Monopoly. **Monopoly** es una marca registrada de
+**Hasbro**. Este proyecto se distribuye con fines educativos; consulta
+`LICENSE`.
 
 ---
-*Creado con ❤️ usando Python y Tkinter*
+
+Creado por **Infor-Mayo** · [GitHub](https://github.com/Infor-Mayo)
