@@ -123,7 +123,9 @@ def test_human_turn_rolls_moves_and_advances(gui, monkeypatch):
     gui.roll_dice()
 
     deadline = time.time() + 2
-    while p1.position != 10 and time.time() < deadline:
+    while (p1.position != 10
+           or gui.end_turn_button.cget("state") != "normal") \
+            and time.time() < deadline:
         gui.root.update()
         time.sleep(0.001)
 

@@ -89,16 +89,16 @@ COMMUNITY_CHEST_CARDS = [
 
 # Colores de las propiedades para la interfaz
 PROPERTY_COLORS = {
-    "brown": "#8B4513",
-    "lightblue": "#87CEEB", 
-    "pink": "#FF69B4",
-    "orange": "#FFA500",
-    "red": "#FF0000",
-    "yellow": "#FFFF00",
-    "green": "#008000",
-    "darkblue": "#000080",
-    "railroad": "#000000",
-    "utility": "#FFFFFF"
+    "brown": "#955436",
+    "lightblue": "#AEE0F7",
+    "pink": "#D93A96",
+    "orange": "#F7941D",
+    "red": "#ED1B24",
+    "yellow": "#FEF200",
+    "green": "#1FB25A",
+    "darkblue": "#0072BB",
+    "railroad": "#2C3E50",
+    "utility": "#0E7490"
 }
 
 # Configuración del juego
