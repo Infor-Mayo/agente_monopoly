@@ -60,6 +60,7 @@ class MonopolyGame:
         self.chance_cards = self.initialize_chance_cards()
         self.community_chest_cards = self.initialize_community_chest_cards()
         self.game_started = False
+        self.consecutive_doubles = 0
         random.shuffle(self.chance_cards)
         random.shuffle(self.community_chest_cards)
 
@@ -98,6 +99,7 @@ class MonopolyGame:
         self.chance_cards = self.initialize_chance_cards()
         self.community_chest_cards = self.initialize_community_chest_cards()
         self.game_started = False
+        self.consecutive_doubles = 0
         random.shuffle(self.chance_cards)
         random.shuffle(self.community_chest_cards)
 
@@ -317,11 +319,32 @@ class MonopolyGame:
 
         return message
 
+    def register_doubles(self, dice1: int, dice2: int) -> str:
+        """Actualiza la racha de dobles del turno.
+
+        Retorna ``"normal"``, ``"double"`` (vuelve a tirar) o ``"jail"``
+        (tercer doble consecutivo: va a la cárcel sin moverse).
+        """
+        if dice1 != dice2:
+            self.consecutive_doubles = 0
+            return "normal"
+
+        self.consecutive_doubles += 1
+        if self.consecutive_doubles >= 3:
+            self.consecutive_doubles = 0
+            return "jail"
+        return "double"
+
+    def reset_turn_doubles(self):
+        """Reinicia la racha de dobles al empezar un turno."""
+        self.consecutive_doubles = 0
+
     def send_to_jail(self, player: Player):
         """Envía al jugador a la cárcel"""
         player.in_jail = True
         player.jail_turns = 0
         player.position = 10
+        self.consecutive_doubles = 0
 
     def try_leave_jail(self, player: Player, dice1: int, dice2: int, pay_fine: bool = False, use_card: bool = False) -> tuple:
         """Intenta salir de la cárcel. Retorna (success, message)"""
@@ -354,10 +377,12 @@ class MonopolyGame:
                 player.money -= 50
                 player.in_jail = False
                 player.jail_turns = 0
-                return (True, "3 turnos en la cárcel. Pagaste $50 y saliste")
+                return (True, "3.er turno sin dobles: pagaste $50 y sales "
+                              "de la cárcel")
             else:
-                player.bankrupt = True
-                return (False, "No puedes pagar la multa de la cárcel. ¡Bancarrota!")
+                self.bankrupt_player(player, None)
+                return (False, "No puedes pagar la multa de la cárcel. "
+                               "¡Bancarrota!")
 
         return (False, f"No sacaste dobles. Llevas {player.jail_turns} turno(s) en la cárcel")
 
@@ -476,12 +501,16 @@ class MonopolyGame:
         return True
 
     def get_net_worth(self, player: Player) -> int:
-        """Valor neto: efectivo + propiedades - coste de levantar hipotecas."""
+        """Valor neto: efectivo + propiedades - valor de las hipotecas.
+
+        El interés del 10 % se descuenta del efectivo cuando se levanta la
+        hipoteca, no al hipotecar.
+        """
         total = player.money
         for prop in player.properties:
             total += prop.price
             if prop.mortgaged:
-                total -= self.unmortgage_cost(prop)
+                total -= self.mortgage_value(prop)
         return total
 
     def bankrupt_player(self, player: Player, creditor: Optional[Player] = None):

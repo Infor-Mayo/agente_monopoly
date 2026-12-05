@@ -71,6 +71,17 @@ venv\Scripts\python.exe main.py
    - **Intercambiar** propiedades y dinero.
 4. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
 
+### Reglas de turno y cárcel
+
+- Si sacas dobles, vuelves a lanzar los dados.
+- El tercer doble consecutivo te envía a la cárcel **sin mover la ficha**.
+- En la cárcel, cada turno eliges entre usar una carta, pagar $50 o intentar
+  sacar dobles.
+- Al tercer turno en la cárcel, si no sacas dobles pagas los $50
+  obligatoriamente y avanzas con la tirada.
+- Salir de la cárcel con dobles consume el turno: caminas esa tirada, pero no
+  vuelves a lanzar.
+
 ## Entrenamiento
 
 ### Visual (interfaz)

@@ -114,11 +114,13 @@ def test_human_turn_rolls_moves_and_advances(gui, monkeypatch):
     gui.game.players = [p1, p2]
     gui.game.game_started = True
     gui.game.current_player_index = 0
-    p1.position = 8
+    p1.position = 7
 
     monkeypatch.setattr(gui, "animate_dice", False)
     monkeypatch.setattr(gui, "animation_speed", 1)
-    monkeypatch.setattr(gui_module.random, "randint", lambda *_a: 1)
+    dice_values = iter([1, 2])
+    monkeypatch.setattr(gui_module.random, "randint",
+                        lambda *_a: next(dice_values))
     gui._enable_human_controls()
     gui.roll_dice()
 
@@ -517,6 +519,129 @@ def test_setup_dialog_shows_only_selected_player_rows(
     assert len(visible_rows()) == 4
 
     dialog.destroy()
+
+
+def test_human_doubles_allow_extra_roll(gui, monkeypatch):
+    from game.engine import Player
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    monkeypatch.setattr(gui, "move_player_animated", lambda *a, **k: None)
+
+    gui.process_dice_result(p1, 2, 2)
+    assert gui._human_extra_roll is True
+    assert gui.game.consecutive_doubles == 1
+
+    gui.process_dice_result(p1, 1, 2)
+    assert gui._human_extra_roll is False
+    assert gui.game.consecutive_doubles == 0
+
+
+def test_third_double_sends_to_jail_without_moving(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    p1.position = 5
+    gui.game.register_doubles(1, 1)
+    gui.game.register_doubles(2, 2)
+    monkeypatch.setattr(gui_module.messagebox, "showwarning",
+                        lambda *a, **k: None)
+
+    def fail_move(*_args, **_kwargs):
+        raise AssertionError("el tercer doble no debe mover la ficha")
+
+    monkeypatch.setattr(gui, "move_player_animated", fail_move)
+    gui.process_dice_result(p1, 3, 3)
+
+    assert p1.in_jail is True
+    assert p1.position == 10
+    assert gui.game.consecutive_doubles == 0
+    assert gui.end_turn_button.cget("state") == "normal"
+
+
+def test_jail_failed_roll_keeps_player_and_ends_turn(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    gui.game.send_to_jail(p1)
+    monkeypatch.setattr(gui_module.messagebox, "showwarning",
+                        lambda *a, **k: None)
+
+    gui.handle_jail_turn(p1, 1, 2)
+
+    assert p1.in_jail is True
+    assert p1.jail_turns == 1
+    assert gui.end_turn_button.cget("state") == "normal"
+    assert gui.roll_button.cget("state") == "disabled"
+
+
+def test_jail_double_exit_moves_without_extra_roll(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    gui.game.send_to_jail(p1)
+    for name in ("showinfo", "showwarning", "showerror"):
+        monkeypatch.setattr(gui_module.messagebox, name,
+                            lambda *a, **k: None)
+    monkeypatch.setattr(gui, "process_landing", lambda *a, **k: None)
+
+    gui.handle_jail_turn(p1, 3, 3)
+
+    assert p1.in_jail is False
+    assert p1.position == 16
+    assert gui._human_extra_roll is False
+    assert gui.end_turn_button.cget("state") == "normal"
+
+
+def test_jail_payment_moves_without_extra_roll(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    gui.game.send_to_jail(p1)
+    p1.money = 1500
+    for name in ("showinfo", "showwarning", "showerror"):
+        monkeypatch.setattr(gui_module.messagebox, name,
+                            lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_ask_jail_choice", lambda player: "pay")
+    monkeypatch.setattr(gui, "animate_dice", False)
+    monkeypatch.setattr(gui_module.random, "randint", lambda *_a: 3)
+    monkeypatch.setattr(gui, "process_landing", lambda *a, **k: None)
+
+    def fake_move(player, old_pos, new_pos, steps):
+        player.position = new_pos
+        gui.finish_player_movement(player, old_pos, new_pos)
+
+    monkeypatch.setattr(gui, "move_player_animated", fake_move)
+    gui._start_jail_turn(p1)
+
+    assert p1.in_jail is False
+    assert p1.money == 1450
+    assert p1.position == 16
+    assert gui._human_extra_roll is False
+    assert gui.end_turn_button.cget("state") == "normal"
 
 
 def test_main_dialogs_can_be_built(gui, monkeypatch):

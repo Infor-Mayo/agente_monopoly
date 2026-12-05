@@ -80,7 +80,7 @@ def test_training_episode_accepts_unlimited_turns_with_stop_check():
     assert result["turns"] > 0
 
 
-def test_mortgage_is_not_free_in_training_reward():
+def test_mortgage_interest_is_paid_when_unmortgaging():
     from game.engine import MonopolyGame
     from game.rewards import calculate_reward
 
@@ -96,10 +96,19 @@ def test_mortgage_is_not_free_in_training_reward():
 
     game.mortgage_property(player, prop)
     mortgaged = calculate_reward(game, player, controllers)
-    assert mortgaged < before  # el interés del 10 % ya es una deuda
+    assert mortgaged == before  # hipotecar no altera el patrimonio neto
 
     game.unmortgage_property(player, prop)
-    assert calculate_reward(game, player, controllers) == mortgaged
+    after = calculate_reward(game, player, controllers)
+    assert after < mortgaged  # el 10 % se paga al levantar la hipoteca
+
+
+def test_training_three_doubles_send_player_to_jail(monkeypatch):
+    import game.training_env as training_env
+
+    monkeypatch.setattr(training_env.random, "randint", lambda *_a: 2)
+    result = run_training_episode(_agents(), max_turns=20, seed=3)
+    assert any("3 DOBLES" in line for line in result["action_log"])
 
 
 def test_every_rl_agent_updates_its_policy():

@@ -271,86 +271,98 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 game.current_player_index + 1) % len(game.players)
             continue
 
-        dice1, dice2 = random.randint(1, 6), random.randint(1, 6)
-        rolled = dice1 + dice2
-        last_message = ""
+        # Un turno puede tener varias tiradas si se sacan dobles.
+        game.reset_turn_doubles()
+        while True:
+            dice1, dice2 = random.randint(1, 6), random.randint(1, 6)
+            rolled = dice1 + dice2
+            last_message = ""
+            roll_kind = "normal"
 
-        if player.in_jail:
-            success = _handle_jail(
-                game, player, dice1, dice2, controllers, action_log,
-                turn_count)
-            last_message = action_log[-1] if action_log else ""
-            if not success:
+            if player.in_jail:
+                success = _handle_jail(
+                    game, player, dice1, dice2, controllers, action_log,
+                    turn_count)
+                last_message = action_log[-1] if action_log else ""
                 _notify(turn_callback, game, dice1, dice2, last_message)
-                if player.bankrupt:
-                    game.current_player_index = (
-                        game.current_player_index + 1) % len(game.players)
-                else:
-                    game.current_player_index = (
-                        game.current_player_index + 1) % len(game.players)
-                turn_count += 1
-                continue
+                if player.bankrupt or not success:
+                    break
+                # Al salir de la cárcel se camina esta tirada, pero los
+                # dobles no conceden otra.
+            else:
+                roll_kind = game.register_doubles(dice1, dice2)
+                if roll_kind == "jail":
+                    game.send_to_jail(player)
+                    controllers.record_jail(player.name)
+                    action_log.append(
+                        f"T{turn_count} {player.name}: 3 DOBLES - "
+                        "VA A LA CÁRCEL SIN MOVERSE")
+                    last_message = action_log[-1]
+                    _notify(turn_callback, game, dice1, dice2, last_message)
+                    break
 
-        old_position = player.position
-        player.position = (player.position + rolled) % 40
-        if player.position < old_position:
-            player.money += 200
-            controllers.record_go_pass(player.name)
-            action_log.append(
-                f"T{turn_count} {player.name}: PASA POR SALIDA +$200")
+            old_position = player.position
+            player.position = (player.position + rolled) % 40
+            if player.position < old_position:
+                player.money += 200
+                controllers.record_go_pass(player.name)
+                action_log.append(
+                    f"T{turn_count} {player.name}: PASA POR SALIDA +$200")
 
-        if player.position == 30:
-            game.send_to_jail(player)
-            controllers.record_jail(player.name)
-            action_log.append(f"T{turn_count} {player.name}: IR A CÁRCEL")
-            last_message = action_log[-1]
-            _notify(turn_callback, game, dice1, dice2, last_message)
-            game.current_player_index = (
-                game.current_player_index + 1) % len(game.players)
-            turn_count += 1
-            continue
+            if player.position == 30:
+                game.send_to_jail(player)
+                controllers.record_jail(player.name)
+                action_log.append(
+                    f"T{turn_count} {player.name}: IR A CÁRCEL")
+                last_message = action_log[-1]
+                _notify(turn_callback, game, dice1, dice2, last_message)
+                break
 
-        _resolve_landing(
-            game, player, rolled, controllers, action_log, turn_count,
-            allow_card=True)
+            _resolve_landing(
+                game, player, rolled, controllers, action_log, turn_count,
+                allow_card=True)
 
-        if player.bankrupt:
+            if player.bankrupt:
+                last_message = action_log[-1] if action_log else ""
+                _notify(turn_callback, game, dice1, dice2, last_message)
+                break
+
+            info = agents.get(player.name)
+            if player.is_rl_agent and info is not None and info.get("is_rl"):
+                agent = info["agent"]
+                state = agent.get_state_representation(game, player)
+                legal_actions = get_legal_actions(game, player)
+                action, log_prob = agent.select_action(state, legal_actions)
+                success, description = apply_action(game, player, action)
+                if success:
+                    _record_action(controllers, player, action, description,
+                                   action_counts)
+                    action_log.append(
+                        f"T{turn_count} {player.name}: {description}")
+
+                raw_reward = calculate_reward(
+                    game, player, controllers, personality)
+                reward = raw_reward - previous_rewards.get(player.name, 0.0)
+                previous_rewards[player.name] = raw_reward
+                rewards.append(reward)
+                agent_rewards[player.name] = (
+                    agent_rewards.get(player.name, 0.0) + reward)
+                agent.store_transition(state, log_prob, reward)
+                # Actualizar por agente: el contador global impedía que los
+                # jugadores de los turnos impares aprendieran en partidas de 2.
+                if len(agent.memory) >= 10:
+                    agent.update_policy()
+                    if agent.loss_history:
+                        losses.append(agent.loss_history[-1])
+
             last_message = action_log[-1] if action_log else ""
             _notify(turn_callback, game, dice1, dice2, last_message)
-            game.current_player_index = (
-                game.current_player_index + 1) % len(game.players)
-            turn_count += 1
-            continue
 
-        info = agents.get(player.name)
-        if player.is_rl_agent and info is not None and info.get("is_rl"):
-            agent = info["agent"]
-            state = agent.get_state_representation(game, player)
-            legal_actions = get_legal_actions(game, player)
-            action, log_prob = agent.select_action(state, legal_actions)
-            success, description = apply_action(game, player, action)
-            if success:
-                _record_action(controllers, player, action, description,
-                               action_counts)
-                action_log.append(f"T{turn_count} {player.name}: {description}")
-
-            raw_reward = calculate_reward(
-                game, player, controllers, personality)
-            reward = raw_reward - previous_rewards.get(player.name, 0.0)
-            previous_rewards[player.name] = raw_reward
-            rewards.append(reward)
-            agent_rewards[player.name] = (
-                agent_rewards.get(player.name, 0.0) + reward)
-            agent.store_transition(state, log_prob, reward)
-            # Actualizar por agente: el contador global impedía que los
-            # jugadores de los turnos impares aprendieran en partidas de 2.
-            if len(agent.memory) >= 10:
-                agent.update_policy()
-                if agent.loss_history:
-                    losses.append(agent.loss_history[-1])
-
-        last_message = action_log[-1] if action_log else ""
-        _notify(turn_callback, game, dice1, dice2, last_message)
+            if player.bankrupt or player.in_jail:
+                break
+            if roll_kind != "double":
+                break
+            # Dobles: el mismo jugador vuelve a tirar.
 
         if len([p for p in game.players if not p.bankrupt]) <= 1:
             break

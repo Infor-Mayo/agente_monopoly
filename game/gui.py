@@ -116,6 +116,8 @@ class MonopolyGUI:
         self._agent_turn_active = False
         self._game_generation = 0
         self._game_over_shown = False
+        self._human_extra_roll = False
+        self._agent_extra_roll = False
         self._player_widgets = []
         self.setup_ui()
 
@@ -481,6 +483,8 @@ class MonopolyGUI:
         self._game_over_shown = False
         self._agent_turn_scheduled = False
         self._agent_turn_active = False
+        self._human_extra_roll = False
+        self._agent_extra_roll = False
         self.last_dice_roll = (0, 0)
         self.game.reset()
 
@@ -664,6 +668,8 @@ class MonopolyGUI:
             self._agent_turn_scheduled = False
             self._agent_turn_active = False
             self._game_over_shown = False
+            self._human_extra_roll = False
+            self._agent_extra_roll = False
             self.last_dice_roll = (0, 0)
             self.game.reset()
             self.game.players = []
@@ -999,8 +1005,19 @@ class MonopolyGUI:
         self.update_players_display()
         self.draw_players_on_board()
         self.check_victory()
-        if not self._game_over_shown:
-            self._advance_turn()
+        if self._game_over_shown:
+            return
+        if (self._agent_extra_roll and not player.in_jail
+                and not player.bankrupt):
+            self._agent_extra_roll = False
+            self._agent_turn_active = True
+            generation = self._game_generation
+            index = self.game.current_player_index
+            self.root.after(
+                350, lambda: self._begin_agent_turn(generation, index))
+            return
+        self._agent_extra_roll = False
+        self._advance_turn()
 
     def _perform_agent_action(self, player):
         """Usa el modelo para construir/hipotecar/vender tras el movimiento."""
@@ -1026,6 +1043,9 @@ class MonopolyGUI:
             return
         self._agent_turn_active = False
         self._agent_turn_scheduled = False
+        self._human_extra_roll = False
+        self._agent_extra_roll = False
+        self.game.reset_turn_doubles()
 
         if self._game_over_shown:
             return
@@ -1066,6 +1086,11 @@ class MonopolyGUI:
             self._schedule_agent_turn(0)
             return
 
+        # En la cárcel se decide primero cómo salir y después se tira.
+        if current_player.in_jail:
+            self._start_jail_turn(current_player)
+            return
+
         # Deshabilitar botones durante la animación
         self.roll_button.configure(state="disabled")
 
@@ -1077,6 +1102,106 @@ class MonopolyGUI:
             dice1 = random.randint(1, 6)
             dice2 = random.randint(1, 6)
             self.process_dice_result(current_player, dice1, dice2)
+
+    def _start_jail_turn(self, player):
+        """Resuelve la decisión de cárcel antes de lanzar los dados."""
+        choice = self._ask_jail_choice(player)
+
+        if choice in ("pay", "card"):
+            success, msg = self.game.try_leave_jail(
+                player, 0, 0,
+                pay_fine=(choice == "pay"),
+                use_card=(choice == "card"))
+            if not success:
+                messagebox.showerror("Cárcel", msg)
+                self.roll_button.configure(state="disabled")
+                self.end_turn_button.configure(state="normal")
+                return
+            messagebox.showinfo("Libre", msg)
+            self.update_players_display()
+            self.update_turn_display()
+            self.roll_button.configure(state="disabled")
+            # Tras pagar o usar carta se mueve, pero los dobles no dan
+            # otra tirada: solo se camina el resultado.
+            if self.animate_dice:
+                self.animate_dice_roll(player, allow_extra=False)
+            else:
+                dice1 = random.randint(1, 6)
+                dice2 = random.randint(1, 6)
+                self.process_dice_result(
+                    player, dice1, dice2, allow_extra=False)
+            return
+
+        self.roll_button.configure(state="disabled")
+        if self.animate_dice:
+            self.animate_dice_roll(player)
+        else:
+            dice1 = random.randint(1, 6)
+            dice2 = random.randint(1, 6)
+            self.process_dice_result(player, dice1, dice2)
+
+    def _ask_jail_choice(self, player):
+        """Diálogo para elegir carta, multa o intentar dobles."""
+        from .ui_theme import (BG_DARK,
+                              BTN_GREEN, BTN_GREEN_HOVER, BTN_RED,
+                              BTN_RED_HOVER, BTN_BLUE, BTN_BLUE_HOVER,
+                              CREAM, CREAM_DARK, INK, FONT_DISPLAY, FONT_UI,
+                              DIALOG_JAIL_SIZE)
+
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Cárcel")
+        dialog.geometry(DIALOG_JAIL_SIZE)
+        dialog.configure(fg_color=BG_DARK)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+
+        header_frame = ctk.CTkFrame(
+            dialog, fg_color=CREAM, corner_radius=8,
+            border_width=1, border_color=CREAM_DARK)
+        header_frame.pack(pady=(15, 8), padx=20, fill="x")
+        ctk.CTkLabel(
+            header_frame, text="CÁRCEL",
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=20, weight="bold"),
+            text_color=INK).pack(pady=(10, 2))
+
+        message = (f"{player.name} está en la cárcel "
+                   f"(turno {player.jail_turns + 1}/3)\n\n"
+                   "¿Qué deseas hacer?")
+        if player.jail_turns >= 2:
+            message += ("\n\nTercer intento: si no sacas dobles, "
+                        "pagarás $50 obligatoriamente.")
+        ctk.CTkLabel(
+            header_frame, text=message,
+            font=ctk.CTkFont(family=FONT_UI, size=10),
+            text_color=INK_SOFT, wraplength=380,
+            justify="center").pack(pady=(2, 10))
+
+        choice = tk.StringVar(value="dice")
+        btn_frame = ctk.CTkFrame(dialog, fg_color=BG_DARK)
+        btn_frame.pack(pady=10, padx=20, fill="x")
+
+        options = [("Intentar dobles", "dice")]
+        if player.money >= 50:
+            options.append(("Pagar $50 y mover", "pay"))
+        if player.get_out_of_jail_cards > 0:
+            options.append(("Usar carta y mover", "card"))
+
+        for text, val in options:
+            fg = (BTN_GREEN if val == "dice"
+                  else BTN_BLUE if val == "card" else BTN_RED)
+            hov = (BTN_GREEN_HOVER if val == "dice"
+                   else BTN_BLUE_HOVER if val == "card" else BTN_RED_HOVER)
+            ctk.CTkButton(
+                btn_frame, text=text,
+                command=lambda v=val: (choice.set(v), dialog.destroy()),
+                fg_color=fg, hover_color=hov,
+                font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
+                height=36, corner_radius=6,
+            ).pack(pady=4, fill="x", padx=10)
+
+        dialog.wait_window()
+        return choice.get()
 
     def roll_dice_for_agent(self, player):
         if (self._training_active or self._game_over_shown
@@ -1115,7 +1240,7 @@ class MonopolyGUI:
             return agent.get_state_representation(self.game, player)
         return None
 
-    def animate_dice_roll(self, player):
+    def animate_dice_roll(self, player, allow_extra=True):
         """Anima el lanzamiento de dados"""
         animation_steps = 15
         current_step = [0]
@@ -1132,11 +1257,13 @@ class MonopolyGUI:
                 # Resultado final
                 dice1 = random.randint(1, 6)
                 dice2 = random.randint(1, 6)
-                self.process_dice_result(player, dice1, dice2)
+                self.process_dice_result(
+                    player, dice1, dice2, allow_extra=allow_extra)
 
         animate_step()
 
-    def process_dice_result(self, current_player, dice1, dice2):
+    def process_dice_result(self, current_player, dice1, dice2,
+                            allow_extra=True):
         """Procesa el resultado de los dados y mueve al jugador"""
         total = dice1 + dice2
         self.last_dice_roll = (dice1, dice2)
@@ -1151,6 +1278,38 @@ class MonopolyGUI:
         if current_player.in_jail:
             self.handle_jail_turn(current_player, dice1, dice2)
             return
+
+        self._human_extra_roll = False
+        self._agent_extra_roll = False
+
+        if allow_extra:
+            roll_kind = self.game.register_doubles(dice1, dice2)
+            if roll_kind == "jail":
+                # El tercer doble consecutivo no se camina: va a la cárcel.
+                self.game.send_to_jail(current_player)
+                message = (f"{current_player.name} sacó 3 dobles seguidos: "
+                           "va a la cárcel sin moverse")
+                if current_player.is_human:
+                    messagebox.showwarning("Tres dobles", message)
+                    self.update_players_display()
+                    self.draw_players_on_board()
+                    self.update_turn_display()
+                    self.roll_button.configure(state="disabled")
+                    self.end_turn_button.configure(state="normal")
+                else:
+                    self.append_training_log(message)
+                    self.update_players_display()
+                    self.draw_players_on_board()
+                    self.update_turn_display()
+                    self._advance_turn()
+                return
+            if roll_kind == "double":
+                self._human_extra_roll = True
+                self._agent_extra_roll = True
+        else:
+            # Salir de la cárcel y mover consume el turno: los dobles no
+            # conceden otra tirada.
+            self.game.reset_turn_doubles()
 
         # Mover jugador progresivamente
         old_position = current_player.position
@@ -1219,7 +1378,16 @@ class MonopolyGUI:
         if self._game_over_shown:
             return
         if player.is_human:
-            self.end_turn_button.configure(state="normal")
+            if (self._human_extra_roll and not player.in_jail
+                    and not player.bankrupt):
+                self.roll_button.configure(state="normal")
+                self.end_turn_button.configure(state="disabled")
+                self.turn_status_label.configure(
+                    text=f"Dobles ({self.game.consecutive_doubles}/3) · "
+                         "vuelve a lanzar")
+            else:
+                self.roll_button.configure(state="disabled")
+                self.end_turn_button.configure(state="normal")
         else:
             self.root.after(350, lambda: self._finish_agent_turn(player))
 
@@ -1697,105 +1865,41 @@ class MonopolyGUI:
             self._advance_turn()
 
     def handle_jail_turn(self, player: Player, dice1: int, dice2: int):
-        """Maneja el turno de un jugador en la cárcel"""
+        """Resuelve el intento de salir de la cárcel con los dados."""
         if not player.is_human:
             self._handle_agent_jail(player, dice1, dice2)
             return
 
-        from .ui_theme import (BG_DARK,
-                              BTN_GREEN, BTN_GREEN_HOVER, BTN_RED,
-                              BTN_RED_HOVER, BTN_BLUE, BTN_BLUE_HOVER,
-                              CREAM, CREAM_DARK, INK, FONT_DISPLAY, FONT_UI,
-                              DIALOG_JAIL_SIZE)
+        success, msg = self.game.try_leave_jail(player, dice1, dice2)
 
-        options = []
-        options.append(("Lanzar dados (intentar dobles)", "dice"))
-        if player.money >= 50:
-            options.append(("Pagar $50 de multa", "pay"))
-        if player.get_out_of_jail_cards > 0:
-            options.append((f"Usar carta ({player.get_out_of_jail_cards} disponible(s))", "card"))
+        if player.bankrupt:
+            messagebox.showwarning("Bancarrota", msg)
+            self.update_players_display()
+            self.draw_players_on_board()
+            self.update_turn_display()
+            self.check_victory()
+            if not self._game_over_shown:
+                self._advance_turn()
+            return
 
-        message = f"{player.name} está en la cárcel (turno {player.jail_turns + 1}/3)\n\n¿Qué deseas hacer?"
+        if not success:
+            messagebox.showwarning("Aún en la cárcel", msg)
+            self.update_players_display()
+            self.draw_players_on_board()
+            self.update_turn_display()
+            self.roll_button.configure(state="disabled")
+            self.end_turn_button.configure(state="normal")
+            return
 
-        dialog = ctk.CTkToplevel(self.root)
-        dialog.title("Cárcel")
-        dialog.geometry(DIALOG_JAIL_SIZE)
-        dialog.configure(fg_color=BG_DARK)
-        dialog.transient(self.root)
-        dialog.grab_set()
-        dialog.resizable(False, False)
-
-        header_frame = ctk.CTkFrame(
-            dialog, fg_color=CREAM, corner_radius=8,
-            border_width=1, border_color=CREAM_DARK)
-        header_frame.pack(pady=(15, 8), padx=20, fill="x")
-        ctk.CTkLabel(header_frame, text="CÁRCEL",
-                     font=ctk.CTkFont(family=FONT_DISPLAY, size=20,
-                                      weight="bold"),
-                     text_color=INK).pack(pady=(10, 2))
-        ctk.CTkLabel(header_frame, text=message,
-                     font=ctk.CTkFont(family=FONT_UI, size=10),
-                     text_color=INK_SOFT, wraplength=380,
-                     justify="center").pack(pady=(2, 10))
-
-        choice = tk.StringVar(value="dice")
-
-        btn_frame = ctk.CTkFrame(dialog, fg_color=BG_DARK)
-        btn_frame.pack(pady=10, padx=20, fill="x")
-
-        for text, val in options:
-            fg = BTN_GREEN if val == "dice" else BTN_BLUE if val == "card" else BTN_RED
-            hov = BTN_GREEN_HOVER if val == "dice" else BTN_BLUE_HOVER if val == "card" else BTN_RED_HOVER
-            ctk.CTkButton(btn_frame, text=text,
-                          command=lambda v=val: (choice.set(v), dialog.destroy()),
-                          fg_color=fg, hover_color=hov,
-                          font=ctk.CTkFont(family=FONT_UI, size=10,
-                                           weight="bold"),
-                          height=36, corner_radius=6).pack(pady=4, fill="x", padx=10)
-
-        dialog.wait_window()
-
-        pay_fine = choice.get() == "pay"
-        use_card = choice.get() == "card"
-
-        if use_card:
-            player.get_out_of_jail_cards -= 1
-            player.in_jail = False
-            player.jail_turns = 0
-            messagebox.showinfo("Saliste de la Cárcel",
-                                "Usaste tu carta para salir de la cárcel")
-            old_position = player.position
-            player.position = (player.position + dice1 + dice2) % 40
-            if player.position < old_position:
-                player.money += 200
-                messagebox.showinfo(
-                    "¡Salida!", f"{player.name} pasó por la Salida y recibió $200")
-            self.process_landing(player, dice1 + dice2)
-        else:
-            success, msg = self.game.try_leave_jail(
-                player, dice1, dice2, pay_fine)
-
-            if success:
-                messagebox.showinfo("¡Libre!", msg)
-                # Si salió, se mueve
-                if not player.in_jail:
-                    old_position = player.position
-                    player.position = (player.position + dice1 + dice2) % 40
-                    if player.position < old_position:
-                        player.money += 200
-                        messagebox.showinfo(
-                            "¡Salida!", f"{player.name} pasó por la Salida y recibió $200")
-                    self.process_landing(player, dice1 + dice2)
-            else:
-                messagebox.showwarning("Aún en la cárcel", msg)
-
-        self.update_players_display()
-        self.draw_players_on_board()
-        self.update_turn_display()
-        self.check_victory()
-
-        self.end_turn_button.configure(state="normal")
-        self.roll_button.configure(state="disabled")
+        messagebox.showinfo("¡Libre!", msg)
+        old_position = player.position
+        new_position = (old_position + dice1 + dice2) % 40
+        player.position = new_position
+        # Salir con dobles consume el turno: solo se camina.
+        self._human_extra_roll = False
+        self._agent_extra_roll = False
+        self.game.reset_turn_doubles()
+        self.finish_player_movement(player, old_position, new_position)
 
     def build_house_dialog(self):
         """Diálogo para construir casas/hoteles"""

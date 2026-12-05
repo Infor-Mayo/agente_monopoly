@@ -71,6 +71,67 @@ def test_jail_doubles_and_fine():
     assert player.money == before - 50
 
 
+def test_three_consecutive_doubles_send_to_jail():
+    from game.engine import MonopolyGame
+    game = MonopolyGame()
+    assert game.register_doubles(2, 2) == "double"
+    assert game.consecutive_doubles == 1
+    assert game.register_doubles(3, 3) == "double"
+    assert game.consecutive_doubles == 2
+    assert game.register_doubles(4, 4) == "jail"
+    assert game.consecutive_doubles == 0
+
+
+def test_non_double_resets_consecutive_doubles():
+    from game.engine import MonopolyGame
+    game = MonopolyGame()
+    game.register_doubles(2, 2)
+    game.register_doubles(5, 5)
+    assert game.consecutive_doubles == 2
+    assert game.register_doubles(1, 3) == "normal"
+    assert game.consecutive_doubles == 0
+
+
+def test_send_to_jail_resets_double_streak():
+    from game.engine import MonopolyGame
+    game = MonopolyGame()
+    player = Player(name="Ana", color="red")
+    game.register_doubles(2, 2)
+    game.send_to_jail(player)
+    assert game.consecutive_doubles == 0
+
+
+def test_jail_third_failed_attempt_forces_fine():
+    from game.engine import MonopolyGame
+    game = MonopolyGame()
+    player = Player(name="Ana", color="red")
+    game.send_to_jail(player)
+
+    assert game.try_leave_jail(player, 1, 2)[0] is False
+    assert player.in_jail and player.jail_turns == 1
+    assert game.try_leave_jail(player, 3, 4)[0] is False
+    assert player.in_jail and player.jail_turns == 2
+
+    before = player.money
+    ok, msg = game.try_leave_jail(player, 5, 6)
+    assert ok and "pagaste $50" in msg.lower()
+    assert not player.in_jail
+    assert player.jail_turns == 0
+    assert player.money == before - 50
+
+
+def test_jail_exit_with_card_consumes_it():
+    from game.engine import MonopolyGame
+    game = MonopolyGame()
+    player = Player(name="Ana", color="red")
+    player.get_out_of_jail_cards = 1
+    game.send_to_jail(player)
+
+    ok, _msg = game.try_leave_jail(player, 1, 2, use_card=True)
+    assert ok and not player.in_jail
+    assert player.get_out_of_jail_cards == 0
+
+
 def test_houses_require_monopoly_and_block_mortgage(two_players):
     game, p1, _p2 = two_players
     for pos in (1, 3):
@@ -128,6 +189,9 @@ def test_net_worth_includes_properties_and_mortgages(two_players):
     game.mortgage_property(p1, prop)
     interest = (game.unmortgage_cost(prop)
                 - game.mortgage_value(prop))
+    assert game.get_net_worth(p1) == worth_before
+
+    game.unmortgage_property(p1, prop)
     assert game.get_net_worth(p1) == worth_before - interest
 
 
