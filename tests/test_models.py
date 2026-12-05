@@ -109,3 +109,98 @@ def test_model_filename_roundtrip_for_all_colors(tmp_path):
         assert parsed is not None
         assert parsed["color"] == color
         assert parsed["episode"] == 12
+
+
+def _register_model(directory, filename, win_rate, avg_reward=0.0):
+    from models.model_store import register_model
+
+    path = directory / filename
+    MonopolyAgent(20, 10).save_model(path, win_rate=win_rate)
+    register_model(
+        path,
+        {
+            "agent": "Agente_Rojo",
+            "color": "red",
+            "win_rate": win_rate,
+            "avg_reward": avg_reward,
+        },
+        model_dir=directory,
+    )
+    return path
+
+
+def test_registry_selects_best_by_win_rate(tmp_path):
+    from models.model_store import (
+        find_best_model,
+        load_agent_for_color,
+        load_index,
+    )
+
+    cases = [
+        ("Agente_Rojo_ep10_Balanceado_20260101_000000.pth", 0.1, 5.0),
+        ("Agente_Rojo_ep20_Balanceado_20260102_000000.pth", 0.6, 20.0),
+        ("Agente_Rojo_ep30_Balanceado_20260103_000000.pth", 0.2, 10.0),
+    ]
+    for filename, win_rate, avg_reward in cases:
+        _register_model(tmp_path, filename, win_rate, avg_reward)
+
+    best = find_best_model("red", tmp_path)
+    assert best["path"].name == cases[1][0]
+
+    loaded, path = load_agent_for_color("red", tmp_path)
+    assert loaded is not None
+    assert path.name == cases[1][0]
+
+    data = load_index(tmp_path)["agents"]["Agente_Rojo"]
+    assert data["best"] == cases[1][0]
+    assert data["latest"] == cases[2][0]
+    assert len(data["models"]) == 3
+
+
+def test_registry_retains_best_and_latest_only(tmp_path):
+    from models.model_store import find_best_model, load_index
+
+    legacy = tmp_path / "Agente_Rojo_ep1_Balanceado_20250101_000000.pth"
+    MonopolyAgent(20, 10).save_model(legacy)
+
+    cases = [
+        ("Agente_Rojo_ep10_Balanceado_20260101_000000.pth", 0.9),
+        ("Agente_Rojo_ep20_Balanceado_20260102_000000.pth", 0.1),
+        ("Agente_Rojo_ep30_Balanceado_20260103_000000.pth", 0.2),
+        ("Agente_Rojo_ep40_Balanceado_20260104_000000.pth", 0.3),
+        ("Agente_Rojo_ep50_Balanceado_20260105_000000.pth", 0.4),
+    ]
+    for filename, win_rate in cases:
+        _register_model(tmp_path, filename, win_rate)
+
+    remaining = {path.name for path in tmp_path.glob("*.pth")}
+    # Se conservan el mejor, el último y el más reciente no incluido,
+    # además de los checkpoints antiguos que nunca se registraron.
+    assert remaining == {
+        cases[0][0], cases[3][0], cases[4][0], legacy.name}
+
+    best = find_best_model("red", tmp_path)
+    assert best["path"].name == cases[0][0]
+    data = load_index(tmp_path)["agents"]["Agente_Rojo"]
+    assert data["latest"] == cases[4][0]
+    assert {entry["file"] for entry in data["models"]} == {
+        cases[0][0], cases[3][0], cases[4][0]}
+
+
+def test_registry_falls_back_when_best_file_is_missing(tmp_path):
+    from models.model_store import (
+        find_best_model,
+        load_agent_for_color,
+    )
+
+    first = _register_model(
+        tmp_path, "Agente_Rojo_ep10_Balanceado_20260101_000000.pth", 0.2)
+    best = _register_model(
+        tmp_path, "Agente_Rojo_ep20_Balanceado_20260102_000000.pth", 0.8)
+    best.unlink()
+
+    found = find_best_model("red", tmp_path)
+    assert found["path"].name == first.name
+    loaded, path = load_agent_for_color("red", tmp_path)
+    assert loaded is not None
+    assert path.name == first.name

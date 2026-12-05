@@ -2550,13 +2550,23 @@ class MonopolyGUI:
         )
         self.training_stop_btn.pack(pady=5, padx=10, fill=tk.X)
 
+    def _remove_training_controls(self):
+        """Elimina los botones temporales de pausa/detener."""
+        for name in ("training_pause_btn", "training_stop_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                try:
+                    button.pack_forget()
+                    button.destroy()
+                except tk.TclError:
+                    pass
+                setattr(self, name, None)
+        self._trainer = None
+
     def _stop_training_action(self):
         if hasattr(self, '_trainer') and self._trainer.training_running:
             self._trainer.stop_training()
-            self.training_stop_btn.configure(state="disabled", text="⏹️ Detenido")
-            self.training_pause_btn.configure(state="disabled")
-            self.training_stop_btn.pack_forget()
-            self.training_pause_btn.pack_forget()
+            self._remove_training_controls()
             if self.log_visible:
                 self._toggle_log_panel()
 

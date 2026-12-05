@@ -100,12 +100,17 @@ Agente_Rojo_ep200_Balanceado_20260608_180552.pth
 Agente_Azul_final_Balanceado_20260608_180553.pth
 ```
 
-- El juego carga automáticamente el **mejor checkpoint de cada color**
-  (mayor número de episodios; `final` cuenta como el mejor).
+- `agents/index.json` registra el **mejor** checkpoint de cada agente, el
+  **último** guardado y sus métricas (win rate y recompensa media).
+- El juego carga el mejor modelo del índice; si el índice no existe, usa el
+  checkpoint con mayor número de episodios (`final` cuenta como el mejor).
+- Cada sesión conserva el mejor modelo y los 3 checkpoints más recientes por
+  agente. Los modelos antiguos que nunca se registraron no se borran solos.
 - Son compatibles los modelos con `state_size=20`, `action_size=10` y
   arquitectura `lstm_v1` (claves `input_layer.weight`, etc.).
 - Los checkpoints antiguos con claves `network.0.weight` **no** son compatibles.
-- `agents/*.pth` está ignorado por Git para no versionar cientos de MB.
+- `agents/*.pth` y `agents/index.json` están ignorados por Git para no
+  versionar cientos de MB.
 
 ## Pruebas
 
@@ -114,8 +119,8 @@ venv\Scripts\python.exe -m pytest -q
 ```
 
 Cubren motor, alquileres, cárcel, casas, hipotecas, bancarrota, subastas,
-intercambios, reinicio, agente RL, checkpoints, entorno de entrenamiento,
-opciones y smoke tests de GUI/entrenamiento.
+intercambios, reinicio, agente RL, checkpoints, registro y retención de
+modelos, entorno de entrenamiento, opciones y smoke tests de GUI/entrenamiento.
 
 ## Crear un ejecutable
 

@@ -2,12 +2,22 @@
 
 import pytest
 
-from models.model_store import list_models
+from models.model_store import list_models, load_index
 from models.monopoly_agent import MonopolyAgent
 
 
 class _FakeGui:
     root = None
+
+    def __init__(self):
+        self.restored = False
+        self.controls_removed = False
+
+    def _restore_game_controls(self, after_training=False):
+        self.restored = after_training
+
+    def _remove_training_controls(self):
+        self.controls_removed = True
 
 
 def _trainer(monkeypatch, tmp_path):
@@ -34,6 +44,10 @@ def test_visualizer_saves_parseable_episode_model(monkeypatch, tmp_path):
     assert len(models) == 1
     assert models[0]["color"] == "red"
     assert models[0]["episode"] == 5
+    assert models[0]["registered"] is True
+    data = load_index(tmp_path)["agents"]["Agente_Rojo"]
+    assert data["best"] == data["latest"]
+    assert data["best"].startswith("Agente_Rojo_ep5_")
 
 
 def test_visualizer_saves_parseable_final_model(monkeypatch, tmp_path):
@@ -57,3 +71,12 @@ def test_stop_training_without_window_does_not_raise(monkeypatch, tmp_path):
     trainer.stop_training()
     assert trainer.training_running is False
     assert trainer._stop_event.is_set()
+    assert trainer.parent_gui.controls_removed is True
+
+
+def test_finish_restores_and_removes_controls(monkeypatch, tmp_path):
+    trainer = _trainer(monkeypatch, tmp_path)
+    trainer._post_ui = lambda callback: callback()
+    trainer._finish()
+    assert trainer.parent_gui.restored is True
+    assert trainer.parent_gui.controls_removed is True

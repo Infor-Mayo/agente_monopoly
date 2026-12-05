@@ -14,6 +14,7 @@ from models.model_store import (
     ensure_model_dir,
     load_agent_for_color,
     model_filename,
+    register_model,
 )
 
 
@@ -248,6 +249,8 @@ class TrainingVisualizer:
         gui = self.parent_gui
         if hasattr(gui, '_restore_game_controls'):
             gui._restore_game_controls(after_training=True)
+        if hasattr(gui, '_remove_training_controls'):
+            gui._remove_training_controls()
 
     # ------------------------------------------------------------------
     # Control del entrenamiento
@@ -338,6 +341,8 @@ class TrainingVisualizer:
         gui = self.parent_gui
         if hasattr(gui, '_restore_game_controls'):
             gui._restore_game_controls(after_training=True)
+        if hasattr(gui, '_remove_training_controls'):
+            gui._remove_training_controls()
 
     def toggle_pause(self):
         if self.training_paused:
@@ -596,6 +601,8 @@ class TrainingVisualizer:
             gui = self.parent_gui
             if hasattr(gui, '_restore_game_controls'):
                 gui._restore_game_controls(after_training=True)
+            if hasattr(gui, '_remove_training_controls'):
+                gui._remove_training_controls()
             if hasattr(gui, '_training_active'):
                 gui._training_active = False
             self._ui_polling = False
@@ -606,6 +613,8 @@ class TrainingVisualizer:
         save_dir = ensure_model_dir()
         ep_label = str(episode) if episode is not None else "final"
         timestamp = time.strftime("%Y%m%d_%H%M%S")
+        rewards = self.training_stats.get('rewards', [])
+        avg_reward = sum(rewards) / max(len(rewards), 1)
         for name, info in self.agents.items():
             if not info.get('is_rl'):
                 continue
@@ -614,12 +623,26 @@ class TrainingVisualizer:
                     save_dir,
                     model_filename(name, ep_label, self.personality, timestamp),
                 )
+                win_rate = (self.training_stats['wins'].get(name, 0)
+                            / max(self.episode_count, 1))
                 info['agent'].save_model(
                     fname,
                     episodes=self.episode_count,
                     personality=self.personality,
-                    win_rate=self.training_stats['wins'].get(name, 0)
-                    / max(self.episode_count, 1),
+                    win_rate=win_rate,
+                    avg_reward=avg_reward,
+                )
+                register_model(
+                    fname,
+                    {
+                        'agent': name,
+                        'color': info.get('color'),
+                        'episodes': self.episode_count,
+                        'personality': self.personality,
+                        'win_rate': win_rate,
+                        'avg_reward': avg_reward,
+                    },
+                    model_dir=save_dir,
                 )
                 self._append_stats(
                     f"Modelo guardado: {os.path.basename(fname)}\n")

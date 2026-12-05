@@ -22,6 +22,7 @@ from models.model_store import (
     ensure_model_dir,
     load_agent_for_color,
     model_filename,
+    register_model,
 )
 from game.training_env import run_training_episode
 
@@ -154,6 +155,8 @@ class VisualTrainingEnvironment:
         save_dir = ensure_model_dir()
         timestamp = time.strftime("%Y%m%d_%H%M%S")
         label = str(self.episode_count) if self.episode_count else "0"
+        avg_reward = (self.training_stats["total_rewards"]
+                      / max(1, self.training_stats["reward_steps"]))
         saved = []
         for name, info in self.agents.items():
             if not info.get("is_rl"):
@@ -161,12 +164,26 @@ class VisualTrainingEnvironment:
             filename = model_filename(
                 name, label, self.personality, timestamp)
             path = Path(save_dir) / filename
+            win_rate = (self.training_stats["wins"].get(name, 0)
+                        / max(self.episode_count, 1))
             info["agent"].save_model(
                 path,
                 episodes=self.episode_count,
                 personality=self.personality,
-                win_rate=(self.training_stats["wins"].get(name, 0)
-                          / max(self.episode_count, 1)),
+                win_rate=win_rate,
+                avg_reward=avg_reward,
+            )
+            register_model(
+                path,
+                {
+                    "agent": name,
+                    "color": info.get("color"),
+                    "episodes": self.episode_count,
+                    "personality": self.personality,
+                    "win_rate": win_rate,
+                    "avg_reward": avg_reward,
+                },
+                model_dir=save_dir,
             )
             saved.append(path)
             print(f"Modelo guardado: {path}")

@@ -294,6 +294,29 @@ def test_restore_controls_after_training_allows_new_setup(gui):
     assert gui.roll_button.cget("state") == "disabled"
 
 
+def test_stop_button_stops_training_and_removes_controls(gui):
+    class Trainer:
+        def __init__(self):
+            self.training_running = True
+            self.stopped = False
+
+        def stop_training(self):
+            self.stopped = True
+            self.training_running = False
+
+    trainer = Trainer()
+    gui._add_training_pause_button(trainer)
+    gui._add_training_stop_button(trainer)
+    assert gui.training_pause_btn.winfo_manager() == "pack"
+    assert gui.training_stop_btn.winfo_manager() == "pack"
+
+    gui.training_stop_btn.invoke()
+    assert trainer.stopped is True
+    assert gui.training_pause_btn is None
+    assert gui.training_stop_btn is None
+    assert gui._trainer is None
+
+
 def test_setup_dialog_starts_two_player_game(gui, monkeypatch, tmp_path):
     import customtkinter as ctk
     from game.settings import Settings
