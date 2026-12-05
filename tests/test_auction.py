@@ -56,3 +56,22 @@ def test_auction_winner_is_only_among_supplied_bidders():
     winner, _bid = game.auction_property(prop, bidders=[p1])
     assert winner is p1
     assert p2.properties == []
+
+
+def test_auction_runs_multiple_rounds_and_raises_the_bid():
+    game, p1, p2, prop = _game_with_players()
+    winner, bid = game.auction_property(prop, bidders=[p1, p2])
+    assert winner in (p1, p2)
+    # La primera oferta es el 50% del precio; las rondas deben subirla.
+    assert bid > int(prop.price * 0.5)
+
+
+def test_auction_bid_limit_respects_cash_and_property_value():
+    game, p1, _p2, prop = _game_with_players()
+    assert (game.auction_bid_limit(prop, p1)
+            == int(prop.price * 1.5))
+    p1.money = 25
+    assert game.auction_bid_limit(prop, p1) == 25
+    p1.money = 1500
+    prop.owner = p1
+    assert game.auction_bid_limit(prop, p1) == 0

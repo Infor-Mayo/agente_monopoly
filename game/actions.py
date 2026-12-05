@@ -58,7 +58,7 @@ def get_legal_actions(game, player):
     if any(not p.mortgaged and p.houses == 0 for p in player.properties):
         legal.add(ACTION_MORTGAGE)
 
-    if any(p.mortgaged and player.money >= int(p.price * 0.55)
+    if any(p.mortgaged and player.money >= game.unmortgage_cost(p)
            for p in player.properties):
         legal.add(ACTION_UNMORTGAGE)
 
@@ -95,13 +95,14 @@ def apply_action(game, player, action):
         for prop in player.properties:
             if not prop.mortgaged and prop.houses == 0:
                 if game.mortgage_property(player, prop):
-                    return True, f"HIPOTECA {prop.name} (+${prop.price // 2})"
+                    value = game.mortgage_value(prop)
+                    return True, f"HIPOTECA {prop.name} (+${value})"
         return False, ""
 
     if action == ACTION_UNMORTGAGE:
         for prop in player.properties:
             if prop.mortgaged and game.unmortgage_property(player, prop):
-                cost = int(prop.price * 0.55)
+                cost = game.unmortgage_cost(prop)
                 return True, f"DESHIPOTECA {prop.name} (-${cost})"
         return False, ""
 

@@ -136,9 +136,14 @@ def build_deed_card(parent, prop, owner=None, current_rent=None,
     ctk.CTkFrame(inner, height=1, fg_color=INK).pack(fill="x", pady=(8, 5))
 
     if kind in ("street", "railroad", "utility"):
+        mortgage = prop.price // 2
+        lift = mortgage + int(mortgage * 0.10)
         ctk.CTkLabel(
-            inner, text=f"Valor hipotecario: {format_money(prop.price // 2)}",
+            inner,
+            text=(f"Valor hipotecario: {format_money(mortgage)}  ·  "
+                  f"Levantar: {format_money(lift)}"),
             font=_font(9), text_color=INK_SOFT,
+            wraplength=width - 32, justify="left",
         ).pack(anchor="w", padx=2)
     if kind == "street":
         ctk.CTkLabel(

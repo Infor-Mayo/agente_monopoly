@@ -50,6 +50,58 @@ def test_rewards_are_dense_net_worth_changes():
     assert all(math.isfinite(loss) for loss in result["losses"])
 
 
+def test_training_episode_reports_learning_and_strategy_metrics():
+    result = run_training_episode(_agents(), max_turns=120, seed=11)
+    for key in ("agent_rewards", "action_counts", "net_worths",
+                "property_counts", "house_counts", "monopolies",
+                "strategies", "termination_reason"):
+        assert key in result
+    assert result["termination_reason"] in {
+        "victoria", "limite_turnos", "detenido", "fin"}
+    for name in ("Agente_Rojo", "Agente_Azul"):
+        assert name in result["agent_rewards"]
+        assert name in result["net_worths"]
+        assert name in result["strategies"]
+        assert result["strategies"][name] in {
+            "Constructor", "Monopolista", "Especulador", "Agresivo",
+            "Conservador", "Oportunista", "Balanceado",
+        }
+
+
+def test_training_episode_accepts_unlimited_turns_with_stop_check():
+    calls = [0]
+
+    def stop_after_a_few_checks():
+        calls[0] += 1
+        return calls[0] > 40
+
+    result = run_training_episode(
+        _agents(), max_turns=0, stop_check=stop_after_a_few_checks, seed=5)
+    assert result["turns"] > 0
+
+
+def test_mortgage_is_not_free_in_training_reward():
+    from game.engine import MonopolyGame
+    from game.rewards import calculate_reward
+
+    game = MonopolyGame()
+    player = Player(name="Ana", color="red", is_human=False)
+    game.players = [player]
+    controllers = RewardControllers()
+    controllers.init_agent(player.name)
+
+    game.buy_property(player, 1)
+    prop = game.get_property_at_position(1)
+    before = calculate_reward(game, player, controllers)
+
+    game.mortgage_property(player, prop)
+    mortgaged = calculate_reward(game, player, controllers)
+    assert mortgaged < before  # el interés del 10 % ya es una deuda
+
+    game.unmortgage_property(player, prop)
+    assert calculate_reward(game, player, controllers) == mortgaged
+
+
 def test_every_rl_agent_updates_its_policy():
     agents = _agents()
     result = run_training_episode(agents, max_turns=100, seed=7)

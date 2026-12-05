@@ -121,7 +121,7 @@ PERSONALITIES["Especulador"] = {
 def calculate_reward(game, player, controllers, personality="Balanceado"):
     """Calcula la recompensa segun la personalidad seleccionada"""
     if personality == "Balanceado" or personality not in PERSONALITIES:
-        return player.money + sum(p.price for p in player.properties)
+        return game.get_net_worth(player)
 
     if personality == "Agresivo":
         return _aggressive_reward(game, player, controllers)
@@ -141,12 +141,12 @@ def calculate_reward(game, player, controllers, personality="Balanceado"):
     if personality == "Especulador":
         return _speculator_reward(game, player, controllers)
 
-    return player.money + sum(p.price for p in player.properties)
+    return game.get_net_worth(player)
 
 
 def _aggressive_reward(game, player, controllers):
     name = player.name
-    net_worth = player.money + sum(p.price for p in player.properties)
+    net_worth = game.get_net_worth(player)
     bought = controllers.properties_bought.get(name, 0)
     houses = controllers.houses_built.get(name, 0)
     rent_in = controllers.rent_collected.get(name, 0)
@@ -158,7 +158,7 @@ def _aggressive_reward(game, player, controllers):
 
 def _conservative_reward(game, player, controllers):
     name = player.name
-    net_worth = player.money + sum(p.price for p in player.properties)
+    net_worth = game.get_net_worth(player)
     prop_val = sum(p.price for p in player.properties)
     mortgages = controllers.mortgages_done.get(name, 0)
     rent_paid = controllers.rent_paid.get(name, 0)
@@ -186,7 +186,7 @@ def _builder_reward(game, player, controllers):
 
 def _opportunist_reward(game, player, controllers):
     name = player.name
-    net_worth = player.money + sum(p.price for p in player.properties)
+    net_worth = game.get_net_worth(player)
     go_passes = controllers.money_earned_go.get(name, 0)
     jail = controllers.times_in_jail.get(name, 0)
 
@@ -196,7 +196,7 @@ def _opportunist_reward(game, player, controllers):
 
 
 def _monopolist_reward(game, player, controllers):
-    net_worth = player.money + sum(p.price for p in player.properties)
+    net_worth = game.get_net_worth(player)
 
     monopolies = 0
     fragmented = 0
@@ -220,7 +220,7 @@ def _monopolist_reward(game, player, controllers):
 
 def _speculator_reward(game, player, controllers):
     name = player.name
-    net_worth = player.money + sum(p.price for p in player.properties)
+    net_worth = game.get_net_worth(player)
     mortgages = controllers.mortgages_done.get(name, 0)
     unmortgages = controllers.unmortgages_done.get(name, 0)
 

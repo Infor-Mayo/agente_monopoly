@@ -434,6 +434,15 @@ class MonopolyGame:
         property_obj.houses -= 1
         return True
 
+    def mortgage_value(self, property_obj: Property) -> int:
+        """Importe que paga el banco al hipotecar (50 % del precio)."""
+        return property_obj.price // 2
+
+    def unmortgage_cost(self, property_obj: Property) -> int:
+        """Coste de levantar la hipoteca: valor hipotecario + 10 %."""
+        value = self.mortgage_value(property_obj)
+        return value + int(value * 0.10)
+
     def mortgage_property(self, player: Player, property_obj: Property) -> bool:
         """Hipoteca una propiedad"""
         if property_obj.owner != player:
@@ -446,34 +455,33 @@ class MonopolyGame:
             return False  # No se puede hipotecar con casas
 
         property_obj.mortgaged = True
-        player.money += property_obj.price // 2
+        player.money += self.mortgage_value(property_obj)
         return True
 
     def unmortgage_property(self, player: Player, property_obj: Property) -> bool:
-        """Quita la hipoteca de una propiedad"""
+        """Quita la hipoteca pagando el valor más el 10 % de interés."""
         if property_obj.owner != player:
             return False
 
         if not property_obj.mortgaged:
             return False
 
-        unmortgage_cost = int(property_obj.price * 0.55)  # 50% + 10% interés
+        cost = self.unmortgage_cost(property_obj)
 
-        if player.money < unmortgage_cost:
+        if player.money < cost:
             return False
 
         property_obj.mortgaged = False
-        player.money -= unmortgage_cost
+        player.money -= cost
         return True
 
-
     def get_net_worth(self, player: Player) -> int:
-        """Valor neto: efectivo + precio de propiedades - hipotecas."""
+        """Valor neto: efectivo + propiedades - coste de levantar hipotecas."""
         total = player.money
         for prop in player.properties:
             total += prop.price
             if prop.mortgaged:
-                total -= prop.price // 2
+                total -= self.unmortgage_cost(prop)
         return total
 
     def bankrupt_player(self, player: Player, creditor: Optional[Player] = None):
@@ -501,10 +509,20 @@ class MonopolyGame:
                 prop.houses = 0
                 prop.mortgaged = False
 
+    def auction_bid_limit(self, property_obj: Property,
+                          bidder: Player) -> int:
+        """Máximo que un agente puede y está dispuesto a pujar."""
+        if (property_obj.owner is not None or bidder.bankrupt
+                or bidder.money <= 0):
+            return 0
+        return max(0, min(bidder.money, int(property_obj.price * 1.5)))
+
     def auction_property(self, property_obj: Property,
                          bidders: Optional[List[Player]] = None) -> tuple:
-        """Calcula la mejor puja de los agentes sin mutar el estado.
+        """Simula una subasta ascendente sin mutar el estado.
 
+        Cada ronda un pujador distinto puede superar la mejor oferta hasta su
+        límite, de modo que la subasta no se decide en una sola pasada.
         ``bidders`` permite limitar la subasta (por ejemplo, solo agentes;
         los humanos introducen su puja desde la GUI). Si es ``None`` se
         consideran todos los jugadores activos.
@@ -522,22 +540,33 @@ class MonopolyGame:
                       if not p.bankrupt and p.money > 0]
         if not active:
             return (None, 0)
+
+        limits = {
+            id(p): self.auction_bid_limit(property_obj, p) for p in active
+        }
+        min_bid = max(1, int(property_obj.price * 0.25))
+        step = max(1, int(property_obj.price * 0.1))
+        opening = int(property_obj.price * 0.5)
         winner = None
         winning_bid = 0
-        remaining = active[:]
-        random.shuffle(remaining)
-        for bidder in remaining:
-            if bidder.money <= winning_bid:
-                continue
-            max_bid = min(bidder.money, int(property_obj.price * 1.5))
-            if max_bid <= winning_bid:
-                continue
-            bid = max(winning_bid + 1, int(property_obj.price * 0.5))
-            bid = min(bid, max_bid)
-            if bid > winning_bid:
-                winner = bidder
-                winning_bid = bid
-        if winner and winning_bid >= int(property_obj.price * 0.25):
+
+        # Rondas ascendentes: nadie puja contra sí mismo y la subasta termina
+        # cuando ningún otro pujador puede superar la mejor oferta.
+        for _ in range(max(1, len(active) * 50)):
+            candidates = [p for p in active
+                          if p is not winner
+                          and limits[id(p)] > winning_bid]
+            if not candidates:
+                break
+            bidder = random.choice(candidates)
+            next_bid = max(opening if winner is None else winning_bid + step,
+                           winning_bid + 1)
+            bid = min(limits[id(bidder)], next_bid)
+            if bid <= winning_bid:
+                break
+            winner, winning_bid = bidder, bid
+
+        if winner and winning_bid >= min_bid:
             return (winner, winning_bid)
         return (None, 0)
 

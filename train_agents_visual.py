@@ -3,7 +3,9 @@
 
 Uso:
     python train_agents_visual.py --episodes 100 --agents 4
+    python train_agents_visual.py --episodes 100 --agents 4 --max-turns 2000
     python train_agents_visual.py --episodes 0   # infinito hasta Ctrl+C
+    python train_agents_visual.py --episodes 100 --max-turns 0  # sin tope
 """
 
 import argparse
@@ -40,9 +42,15 @@ class VisualTrainingEnvironment:
             "total_rewards": 0.0,
             "reward_steps": 0,
             "losses": [],
+            "agent_rewards": {},
+            "net_worths": {},
+            "strategies": {},
+            "action_counts": {},
+            "terminations": {},
         }
         self.agents = {}
         self.personality = "Balanceado"
+        self.max_turns = 2000
 
     def create_agents(self, num_agents=4, load_existing=False):
         colors = list(COLOR_TO_NAME.keys())
@@ -63,8 +71,10 @@ class VisualTrainingEnvironment:
         return self.agents
 
     def run_training_session(self, episodes=100, num_agents=4,
-                             personality="Balanceado", load_existing=False):
+                             personality="Balanceado", load_existing=False,
+                             max_turns=2000):
         self.max_episodes = int(episodes)
+        self.max_turns = max_turns or None
         self.personality = personality
         self.create_agents(num_agents, load_existing=load_existing)
         self.training_stats = {
@@ -73,13 +83,21 @@ class VisualTrainingEnvironment:
             "total_rewards": 0.0,
             "reward_steps": 0,
             "losses": [],
+            "agent_rewards": {name: 0.0 for name in self.agents},
+            "net_worths": {name: [] for name in self.agents},
+            "strategies": {name: {} for name in self.agents},
+            "action_counts": {name: {} for name in self.agents},
+            "terminations": {},
         }
         self.episode_count = 0
         self.training_running = True
 
         total_label = "infinito" if self.max_episodes == 0 else str(self.max_episodes)
+        turn_label = ("sin limite" if self.max_turns is None
+                      else str(self.max_turns))
         print(f"Iniciando entrenamiento: {total_label} episodios, "
-              f"{len(self.agents)} agentes, personalidad {personality}")
+              f"{len(self.agents)} agentes, personalidad {personality}, "
+              f"turnos/episodio {turn_label}")
         print("=" * 60)
 
         try:
@@ -89,7 +107,7 @@ class VisualTrainingEnvironment:
                 result = run_training_episode(
                     self.agents,
                     personality=self.personality,
-                    max_turns=500,
+                    max_turns=self.max_turns,
                     seed=self.episode_count,
                 )
                 self.episode_count += 1
@@ -100,6 +118,7 @@ class VisualTrainingEnvironment:
                 self.training_stats["total_rewards"] += sum(result["rewards"])
                 self.training_stats["reward_steps"] += len(result["rewards"])
                 self.training_stats["losses"].extend(result["losses"])
+                self._accumulate_metrics(result)
 
                 if (self.episode_count <= 3
                         or self.episode_count % 10 == 0
@@ -114,6 +133,27 @@ class VisualTrainingEnvironment:
             self.display_final_results()
             self.save_trained_models()
 
+    def _accumulate_metrics(self, result):
+        stats = self.training_stats
+        reason = result.get("termination_reason", "fin")
+        stats["terminations"][reason] = (
+            stats["terminations"].get(reason, 0) + 1)
+        for name in self.agents:
+            stats["agent_rewards"][name] = (
+                stats["agent_rewards"].get(name, 0.0)
+                + result.get("agent_rewards", {}).get(name, 0.0))
+            worth = result.get("net_worths", {}).get(name)
+            if worth is not None:
+                stats["net_worths"].setdefault(name, []).append(worth)
+            strategy = result.get("strategies", {}).get(name)
+            if strategy:
+                strategies = stats["strategies"].setdefault(name, {})
+                strategies[strategy] = strategies.get(strategy, 0) + 1
+            counts = stats["action_counts"].setdefault(name, {})
+            for action, count in result.get(
+                    "action_counts", {}).get(name, {}).items():
+                counts[action] = counts.get(action, 0) + count
+
     def display_training_progress(self):
         completed = max(self.episode_count, 1)
         print(f"Episodio {self.episode_count}"
@@ -122,6 +162,16 @@ class VisualTrainingEnvironment:
                                  key=lambda item: -item[1]):
             print(f"  {name}: {wins} victorias "
                   f"({wins / completed * 100:.1f}%)")
+            avg_agent = (self.training_stats["agent_rewards"].get(name, 0.0)
+                         / completed)
+            worths = self.training_stats["net_worths"].get(name, [])
+            if worths:
+                print(f"    patrimonio {worths[-1]} · "
+                      f"recompensa/ep {avg_agent:+.1f}")
+            strategies = self.training_stats["strategies"].get(name, {})
+            if strategies:
+                top = max(strategies, key=strategies.get)
+                print(f"    estrategia detectada: {top}")
         avg = (self.training_stats["total_rewards"]
                / max(1, self.training_stats["reward_steps"]))
         print(f"  Recompensa media por turno: {avg:.2f}")
@@ -141,12 +191,30 @@ class VisualTrainingEnvironment:
             avg_loss = sum(self.training_stats["losses"]) / len(
                 self.training_stats["losses"])
             print(f"Perdida media: {avg_loss:.6f}")
+        terminations = self.training_stats.get("terminations", {})
+        if terminations:
+            labels = {
+                "victoria": "victoria",
+                "limite_turnos": "limite de turnos",
+                "detenido": "detenido",
+                "fin": "fin",
+            }
+            print("Cierres de episodio: " + ", ".join(
+                f"{labels.get(reason, reason)} {count}"
+                for reason, count in sorted(terminations.items())))
         print("Clasificacion:")
         for i, (name, wins) in enumerate(
                 sorted(self.training_stats["wins"].items(),
                        key=lambda item: -item[1]), 1):
             pct = wins / max(self.episode_count, 1) * 100
-            print(f"  {i}. {name}: {wins} victorias ({pct:.1f}%)")
+            avg_agent = (self.training_stats["agent_rewards"].get(name, 0.0)
+                         / max(1, self.episode_count))
+            strategies = self.training_stats["strategies"].get(name, {})
+            top_strategy = (max(strategies, key=strategies.get)
+                            if strategies else "Sin datos")
+            print(f"  {i}. {name}: {wins} victorias ({pct:.1f}%), "
+                  f"recompensa/ep {avg_agent:+.1f}, "
+                  f"estrategia {top_strategy}")
 
     def save_trained_models(self):
         if not self.agents:
@@ -196,11 +264,13 @@ def main():
     parser.add_argument("--episodes", type=int, default=100,
                         help="Numero de episodios (0 = infinito).")
     parser.add_argument("--agents", type=int, default=4,
-                        help="Numero de agentes (2-6).")
+                        help="Numero de agentes (2-10).")
     parser.add_argument("--personality", default="Balanceado",
                         help="Personalidad de recompensa.")
     parser.add_argument("--load-existing", action="store_true",
                         help="Carga el mejor modelo compatible de cada color.")
+    parser.add_argument("--max-turns", type=int, default=2000,
+                        help="Turnos maximos por episodio (0 = sin limite).")
     args = parser.parse_args()
 
     trainer = VisualTrainingEnvironment()
@@ -209,6 +279,7 @@ def main():
         num_agents=args.agents,
         personality=args.personality,
         load_existing=args.load_existing,
+        max_turns=args.max_turns,
     )
     return 0
 

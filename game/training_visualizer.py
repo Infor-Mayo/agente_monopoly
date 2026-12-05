@@ -28,11 +28,20 @@ class TrainingVisualizer:
         self.max_episodes = 100
         self.training_speed = 50
         self.agents = {}
+        self.max_turns = 2000
         self.training_stats = {
             'episodes_completed': 0,
             'wins': {},
             'rewards': [],
-            'losses': []
+            'losses': [],
+            'agent_rewards': {},
+            'net_worths': {},
+            'property_counts': {},
+            'house_counts': {},
+            'monopolies': {},
+            'strategies': {},
+            'action_counts': {},
+            'terminations': {},
         }
         self.action_log = []
         self.main_board_players = []
@@ -100,6 +109,21 @@ class TrainingVisualizer:
                      fg_color=BG_DARKER,
                      border_color=BTN_GREEN).pack(side="left", padx=4)
         ctk.CTkLabel(row1, text="(0 = infinito)",
+                     font=ctk.CTkFont(size=10),
+                     text_color=TEXT_DIM).pack(side="left", padx=4)
+
+        row_turns = ctk.CTkFrame(config_frame, fg_color=BG_MID, corner_radius=6)
+        row_turns.pack(pady=3, padx=10, fill="x")
+        ctk.CTkLabel(row_turns, text="Turnos/episodio:",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_WHITE, width=120,
+                     anchor="w").pack(side="left", padx=(8, 4))
+        self.max_turns_var = tk.IntVar(value=2000)
+        ctk.CTkEntry(row_turns, textvariable=self.max_turns_var,
+                     font=ctk.CTkFont(size=12), width=100,
+                     fg_color=BG_DARKER,
+                     border_color=BTN_GREEN).pack(side="left", padx=4)
+        ctk.CTkLabel(row_turns, text="(0 = sin limite)",
                      font=ctk.CTkFont(size=10),
                      text_color=TEXT_DIM).pack(side="left", padx=4)
 
@@ -205,6 +229,56 @@ class TrainingVisualizer:
         self.stats_text.configure(state="disabled")
         self.log_text.configure(state="disabled")
 
+    def create_stats_window(self):
+        """Ventana compacta con métricas del entrenamiento en el tablero."""
+        existing = getattr(self, 'stats_window', None)
+        if existing is not None:
+            try:
+                existing.deiconify()
+                existing.lift()
+                return
+            except tk.TclError:
+                self.stats_window = None
+
+        from .ui_theme import (BG_DARKER, BG_MID, TEXT_GOLD, TEXT_DIM,
+                               TEXT_WHITE, BTN_GREEN)
+
+        window = ctk.CTkToplevel(self.parent_gui.root)
+        self.stats_window = window
+        window.title("Progreso del entrenamiento")
+        window.geometry("640x620")
+        window.configure(fg_color=BG_DARKER)
+        window.protocol("WM_DELETE_WINDOW", window.iconify)
+
+        header = ctk.CTkFrame(window, fg_color=BG_MID, corner_radius=10)
+        header.pack(pady=(12, 4), padx=14, fill="x")
+        ctk.CTkLabel(
+            header, text="PROGRESO DEL ENTRENAMIENTO",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color=TEXT_GOLD).pack(pady=(10, 2))
+        ctk.CTkLabel(
+            header, text="Se actualiza al terminar cada episodio",
+            font=ctk.CTkFont(size=11),
+            text_color=TEXT_DIM).pack(pady=(0, 8))
+
+        self.status_label = ctk.CTkLabel(
+            window, text="Iniciando...",
+            font=ctk.CTkFont(size=11), text_color=TEXT_DIM)
+        self.status_label.pack(pady=(2, 2))
+        self.progress_bar = ctk.CTkProgressBar(
+            window, fg_color=BG_MID, progress_color=BTN_GREEN, height=8)
+        self.progress_bar.pack(pady=(0, 6), padx=16, fill="x")
+        self.progress_bar.set(0)
+
+        self.stats_text = ctk.CTkTextbox(
+            window, font=ctk.CTkFont(family="Consolas", size=11),
+            fg_color=BG_MID, text_color=TEXT_WHITE)
+        self.stats_text.pack(pady=(0, 12), padx=14, fill="both", expand=True)
+        self.stats_text.insert(
+            "1.0", "Esperando el primer episodio...\n")
+        self.stats_text.configure(state="disabled")
+        window.lift()
+
     # ------------------------------------------------------------------
     # Comunicación segura worker -> UI
     # ------------------------------------------------------------------
@@ -272,6 +346,7 @@ class TrainingVisualizer:
                                      and self.training_thread.is_alive()):
             return
         self.max_episodes = self.episodes_var.get()
+        self.max_turns = self.max_turns_var.get() or None
         self.training_speed = self.speed_var.get()
         num_agents = self.num_agents_var.get()
 
@@ -305,6 +380,14 @@ class TrainingVisualizer:
             'wins': {name: 0 for name in self.agents},
             'rewards': [],
             'losses': [],
+            'agent_rewards': {name: 0.0 for name in self.agents},
+            'net_worths': {name: [] for name in self.agents},
+            'property_counts': {name: [] for name in self.agents},
+            'house_counts': {name: [] for name in self.agents},
+            'monopolies': {name: [] for name in self.agents},
+            'strategies': {name: {} for name in self.agents},
+            'action_counts': {name: {} for name in self.agents},
+            'terminations': {},
         }
         self.action_log = []
         self._turn_counter = 0
@@ -383,6 +466,7 @@ class TrainingVisualizer:
                     self.training_stats['wins'][result['winner']] += 1
                 self.training_stats['rewards'].extend(result['rewards'])
                 self.training_stats['losses'].extend(result['losses'])
+                self._accumulate_episode_metrics(result)
                 self.action_log.extend(result['action_log'])
                 self._update_display()
 
@@ -403,6 +487,32 @@ class TrainingVisualizer:
             self._save_models()
             self._finish()
 
+    def _accumulate_episode_metrics(self, result):
+        """Guarda métricas por agente para medir aprendizaje y estrategia."""
+        stats = self.training_stats
+        reason = result.get('termination_reason', 'fin')
+        terminations = stats.setdefault('terminations', {})
+        terminations[reason] = terminations.get(reason, 0) + 1
+        for name in self.agents:
+            stats['agent_rewards'][name] = (
+                stats['agent_rewards'].get(name, 0.0)
+                + result.get('agent_rewards', {}).get(name, 0.0))
+            for key in ('net_worths', 'property_counts', 'house_counts',
+                        'monopolies'):
+                value = result.get(key, {}).get(name)
+                if value is not None:
+                    stats[key].setdefault(name, []).append(value)
+
+            strategy = result.get('strategies', {}).get(name)
+            if strategy:
+                strategies = stats['strategies'].setdefault(name, {})
+                strategies[strategy] = strategies.get(strategy, 0) + 1
+
+            counts = stats['action_counts'].setdefault(name, {})
+            for action, count in result.get(
+                    'action_counts', {}).get(name, {}).items():
+                counts[action] = counts.get(action, 0) + count
+
     def _run_episode(self):
         if not self.agents:
             return None
@@ -415,7 +525,7 @@ class TrainingVisualizer:
         result = run_training_episode(
             self.agents,
             personality=self.personality,
-            max_turns=500,
+            max_turns=self.max_turns,
             stop_check=lambda: (not self.training_running
                                 or self._stop_event.is_set()),
             pause_check=lambda: self.training_paused,
@@ -509,25 +619,82 @@ class TrainingVisualizer:
     # ------------------------------------------------------------------
     # Estadísticas y cierre
     # ------------------------------------------------------------------
+    def _format_stats_text(self, final=False):
+        """Construye el panel de métricas de aprendizaje y estrategias."""
+        stats = self.training_stats
+        completed = stats.get('episodes_completed', 0)
+        total = "∞" if self.max_episodes == 0 else str(self.max_episodes)
+        title = ("ENTRENAMIENTO COMPLETADO" if final
+                 else f"EPISODIO {completed}/{total}")
+        lines = [title, "", "VICTORIAS"]
+        sorted_wins = sorted(stats.get('wins', {}).items(),
+                             key=lambda item: -item[1])
+        for name, wins in sorted_wins:
+            pct = wins / max(completed, 1) * 100
+            bar = "█" * int(pct / 5) + "░" * (20 - int(pct / 5))
+            lines.append(f"  {name}: {wins} ({pct:.1f}%) {bar}")
+        if not sorted_wins:
+            lines.append("  (sin datos todavía)")
+
+        lines.extend(["", "APRENDIZAJE POR AGENTE"])
+        for name in self.agents:
+            wins = stats.get('wins', {}).get(name, 0)
+            win_rate = wins / max(completed, 1) * 100
+            total_reward = stats.get('agent_rewards', {}).get(name, 0.0)
+            avg_reward = total_reward / max(completed, 1)
+            worths = stats.get('net_worths', {}).get(name, [])
+            latest_worth = worths[-1] if worths else 0
+            trend = ""
+            if len(worths) >= 2:
+                half = max(1, len(worths) // 2)
+                early = sum(worths[:half]) / len(worths[:half])
+                late = sum(worths[half:]) / len(worths[half:])
+                trend = f" · tendencia {late - early:+.0f}"
+            lines.append(
+                f"  {name}: win {win_rate:.1f}% · "
+                f"recompensa/ep {avg_reward:+.1f} · "
+                f"patrimonio {latest_worth}{trend}")
+
+            strategies = stats.get('strategies', {}).get(name, {})
+            if strategies:
+                top = sorted(strategies.items(), key=lambda item: -item[1])[:2]
+                lines.append("    Estrategia: " + ", ".join(
+                    f"{strategy} ({count})" for strategy, count in top))
+            actions = stats.get('action_counts', {}).get(name, {})
+            if actions:
+                top_actions = sorted(actions.items(),
+                                     key=lambda item: -item[1])[:4]
+                lines.append("    Acciones: " + ", ".join(
+                    f"{action} {count}" for action, count in top_actions))
+
+        lines.append("")
+        terminations = stats.get('terminations', {})
+        if terminations:
+            labels = {
+                'victoria': 'victoria',
+                'limite_turnos': 'límite de turnos',
+                'detenido': 'detenido',
+                'fin': 'fin',
+            }
+            lines.append("Cierres de episodio: " + ", ".join(
+                f"{labels.get(reason, reason)} {count}"
+                for reason, count in sorted(terminations.items())))
+        if stats.get('losses'):
+            avg_loss = sum(stats['losses']) / len(stats['losses'])
+            lines.append(f"Pérdida promedio: {avg_loss:.6f}")
+        if stats.get('rewards'):
+            avg_turn = sum(stats['rewards']) / len(stats['rewards'])
+            lines.append(f"Recompensa media por turno: {avg_turn:.2f}")
+        if getattr(self, 'max_turns', None):
+            lines.append(f"Límite de turnos por episodio: {self.max_turns}")
+        else:
+            lines.append("Turnos por episodio: sin límite")
+        return "\n".join(lines) + "\n"
+
     def _update_display(self):
         def ui():
-            total = "∞" if self.max_episodes == 0 else str(self.max_episodes)
             completed = self.training_stats['episodes_completed']
-            text = f"EPISODIO {completed}/{total}\n\nVICTORIAS:\n"
-            sorted_wins = sorted(self.training_stats['wins'].items(),
-                                 key=lambda x: -x[1])
-            for name, wins in sorted_wins:
-                pct = (wins / max(completed, 1)) * 100
-                bar = "█" * int(pct / 5) + "░" * (20 - int(pct / 5))
-                text += f"  {name}: {wins} ({pct:.1f}%) {bar}\n"
-            if self.training_stats['rewards']:
-                avg = (sum(self.training_stats['rewards'])
-                       / len(self.training_stats['rewards']))
-                text += f"\nRecompensa media por turno: {avg:.0f}\n"
-            if self.training_stats['losses']:
-                avg = (sum(self.training_stats['losses'])
-                       / len(self.training_stats['losses']))
-                text += f"\nPerdida promedio: {avg:.6f}\n"
+            text = self._format_stats_text(final=False)
 
             if hasattr(self, 'stats_text'):
                 self.stats_text.configure(state="normal")
@@ -578,15 +745,7 @@ class TrainingVisualizer:
                 self.status_label.configure(
                     text="Entrenamiento completado", text_color="#FFD700")
 
-            total = "∞" if self.max_episodes == 0 else str(self.max_episodes)
-            completed = self.training_stats['episodes_completed']
-            text = "\nENTRENAMIENTO COMPLETADO\n"
-            text += f"Episodios: {completed}/{total}\n\nRESULTADOS FINALES:\n"
-            sorted_wins = sorted(self.training_stats['wins'].items(),
-                                 key=lambda x: -x[1])
-            for i, (name, wins) in enumerate(sorted_wins, 1):
-                pct = (wins / max(completed, 1)) * 100
-                text += f"  {i}. {name}: {wins} victorias ({pct:.1f}%)\n"
+            text = "\n" + self._format_stats_text(final=True)
 
             if hasattr(self, 'stats_text'):
                 self.stats_text.configure(state="normal")
@@ -671,12 +830,13 @@ class TrainingVisualizer:
 
     def start_training_on_main_board(self, episodes=1, num_agents=4,
                                      personality="Balanceado",
-                                     load_existing=False):
+                                     load_existing=False, max_turns=2000):
         if self.training_running or (self.training_thread is not None
                                      and self.training_thread.is_alive()):
             return False
         self.personality = personality
         self.max_episodes = episodes
+        self.max_turns = max_turns or None
         self.training_paused = False
         self._stop_event.clear()
 

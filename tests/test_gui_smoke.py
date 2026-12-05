@@ -185,6 +185,41 @@ def test_agent_auction_applies_human_bid_once(gui, monkeypatch):
     assert prop in human.properties
 
 
+def test_auction_auto_closes_after_countdown(gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.engine import Player
+    from game import gui as gui_module
+
+    agent = Player(name="Agente", color="red", is_human=False,
+                   is_rl_agent=True)
+    human = Player(name="Ana", color="blue")
+    gui.game.players = [agent, human]
+    gui.game.game_started = True
+    prop = gui.game.get_property_at_position(1)
+    monkeypatch.setattr(gui, "auction_wait_seconds", 1, raising=False)
+
+    monkeypatch.setattr(gui_module.messagebox, "showinfo",
+                        lambda *a, **k: None)
+
+    def fake_wait(dialog):
+        deadline = time.time() + 1.8
+        try:
+            while time.time() < deadline:
+                dialog.update()
+                if not dialog.winfo_exists():
+                    break
+                time.sleep(0.02)
+        except Exception:
+            pass
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui._start_auction(prop)
+
+    assert prop.owner is agent
+    assert agent.money == 1500 - int(prop.price * 0.5)
+
+
 def test_build_sell_mortgage_actions_keep_state_consistent(gui, monkeypatch):
     from game.engine import Player
     from game import gui as gui_module
@@ -238,7 +273,7 @@ def test_build_sell_mortgage_actions_keep_state_consistent(gui, monkeypatch):
     assert not prop.mortgaged
     assert player.money == (money_before - prop.house_cost
                             + prop.house_cost // 2 + prop.price // 2
-                            - int(prop.price * 0.55))
+                            - gui.game.unmortgage_cost(prop))
 
 
 def test_card_landing_charges_double_railroad_and_utility_dice(gui):
@@ -389,6 +424,32 @@ def test_stop_button_stops_training_and_removes_controls(gui):
     assert gui._trainer is None
 
 
+def test_training_config_dialog_returns_turn_limit(gui, monkeypatch):
+    import customtkinter as ctk
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def fake_wait(dialog):
+        button = next(
+            widget for widget in walk(dialog)
+            if isinstance(widget, ctk.CTkButton)
+            and widget.cget("text") == "INICIAR")
+        button.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    result = gui._ask_episodes_dialog(None)
+
+    assert result[0] == 100
+    assert result[1] == 50
+    assert result[2] == 4
+    assert result[3] == "Balanceado"
+    assert result[4] is False
+    assert result[5] == 2000
+
+
 def test_setup_dialog_starts_two_player_game(gui, monkeypatch, tmp_path):
     import customtkinter as ctk
     from game.settings import Settings
@@ -419,6 +480,43 @@ def test_setup_dialog_starts_two_player_game(gui, monkeypatch, tmp_path):
     assert len(gui.game.players) == 2
     assert all(player.is_human for player in gui.game.players)
     assert gui.roll_button.cget("state") == "normal"
+
+
+def test_setup_dialog_shows_only_selected_player_rows(
+        gui, monkeypatch, tmp_path):
+    import customtkinter as ctk
+    from game.settings import Settings
+
+    gui.settings = Settings(tmp_path / "settings.json")
+    gui.settings.set("last_num_players", 2)
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", lambda self: None)
+    gui.setup_players()
+    gui.root.update_idletasks()
+
+    dialogs = [child for child in gui.root.winfo_children()
+               if isinstance(child, ctk.CTkToplevel)]
+    dialog = dialogs[-1]
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def visible_rows():
+        return [widget for widget in walk(dialog)
+                if getattr(widget, "_monopoly_player_row", None) is not None
+                and widget.winfo_manager() == "pack"]
+
+    assert len(visible_rows()) == 2
+
+    option = next(widget for widget in walk(dialog)
+                  if isinstance(widget, ctk.CTkOptionMenu)
+                  and "10" in widget.cget("values"))
+    option.set("4")
+    gui.root.update_idletasks()
+    assert len(visible_rows()) == 4
+
+    dialog.destroy()
 
 
 def test_main_dialogs_can_be_built(gui, monkeypatch):

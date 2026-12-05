@@ -126,7 +126,27 @@ def test_net_worth_includes_properties_and_mortgages(two_players):
     prop = game.get_property_at_position(1)
     worth_before = game.get_net_worth(p1)
     game.mortgage_property(p1, prop)
-    assert game.get_net_worth(p1) == worth_before
+    interest = (game.unmortgage_cost(prop)
+                - game.mortgage_value(prop))
+    assert game.get_net_worth(p1) == worth_before - interest
+
+
+def test_unmortgage_charges_mortgage_value_plus_ten_percent(two_players):
+    game, p1, _p2 = two_players
+    game.buy_property(p1, 1)
+    prop = game.get_property_at_position(1)
+    before = p1.money
+
+    assert game.mortgage_property(p1, prop)
+    value = game.mortgage_value(prop)
+    assert value == prop.price // 2
+    assert p1.money == before + value
+
+    cost = game.unmortgage_cost(prop)
+    assert cost == value + int(value * 0.10)
+    assert game.unmortgage_property(p1, prop)
+    assert not prop.mortgaged
+    assert p1.money == before + value - cost
 
 
 def test_board_positions_are_consistent():

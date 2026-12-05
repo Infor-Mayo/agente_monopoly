@@ -13,10 +13,12 @@ sobre el motor del juego.
 - Tablero completo de Monopoly con 40 casillas y 2–10 jugadores.
 - Compra, alquiler, ferrocarriles, servicios, cárcel, impuestos y cartas.
 - Casas y hoteles, hipotecas y deshipotecas, venta de casas.
-- Subastas cuando un jugador rechaza comprar una propiedad.
+- Subastas por rondas con cuenta atrás tras la mejor puja cuando un jugador
+  rechaza comprar una propiedad.
 - Intercambios de propiedades y dinero entre jugadores.
 - Agentes RL que juegan solos, cargados desde `agents/*.pth`.
-- Entrenamiento visual en el tablero principal o por consola.
+- Entrenamiento visual en el tablero principal o por consola, con métricas de
+  aprendizaje y estrategias detectadas por agente.
 - Reinicio limpio de partida sin cerrar la aplicación.
 - Opciones persistentes (animación de dados, velocidad, último número de
   jugadores y carpeta de modelos).
@@ -63,7 +65,8 @@ venv\Scripts\python.exe main.py
    - **Comprar** propiedad.
    - **Pasar** / rechazar compra (activa la subasta).
    - **Construir** casa u hotel.
-   - **Hipotecar** / **Deshipotecar**.
+   - **Hipotecar** / **Deshipotecar**: al levantar la hipoteca se paga el
+     valor hipotecario (50 % del precio) más un 10 % de interés.
    - **Vender Casa**.
    - **Intercambiar** propiedades y dinero.
 4. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
@@ -83,12 +86,21 @@ Elige **Entrenamiento Visual** para ver la partida en el tablero principal, o
 
 ```bat
 venv\Scripts\python.exe train_agents_visual.py --episodes 500 --agents 4
+venv\Scripts\python.exe train_agents_visual.py --episodes 0 --agents 4 --max-turns 0
 venv\Scripts\python.exe train_agents_visual.py --episodes 0 --agents 4 --load-existing
 ```
 
 - `--episodes 0` entrena hasta pulsar `Ctrl+C`.
+- `--max-turns` controla los turnos máximos por episodio. El valor por
+  defecto es `2000` (el límite anterior era `500`); `0` lo elimina por
+  completo. Sin límite, un episodio puede alargarse si los agentes no
+  quiebran, pero puedes detenerlo en cualquier momento.
 - `--load-existing` continúa desde el mejor modelo compatible de cada color.
 - Cada sesión guarda checkpoints en `agents/`.
+- El progreso muestra recompensa media por agente, patrimonio, acciones
+  realizadas, estrategia detectada (constructor, monopolista, agresivo,
+  conservador, especulador, oportunista o balanceado) y el motivo de cierre
+  de cada episodio (victoria, límite de turnos o detenido).
 
 También puedes usar `entrenar_agentes.py` para un menú interactivo.
 

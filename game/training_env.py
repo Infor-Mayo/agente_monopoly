@@ -12,6 +12,7 @@ from .actions import (
     ACTION_BUILD,
     ACTION_BUY,
     ACTION_MORTGAGE,
+    ACTION_NAMES,
     ACTION_SELL_HOUSE,
     ACTION_UNMORTGAGE,
     apply_action,
@@ -28,8 +29,13 @@ def _notify(callback, game, dice1, dice2, message):
         callback(game, dice1, dice2, message)
 
 
-def _record_action(controllers, player, action, description):
+def _record_action(controllers, player, action, description,
+                   action_counts=None):
     action = normalize_action(action)
+    if action_counts is not None:
+        counts = action_counts.setdefault(player.name, {})
+        label = ACTION_NAMES.get(action, f"accion_{action}")
+        counts[label] = counts.get(label, 0) + 1
     if action == ACTION_BUY:
         controllers.record_buy(player.name, 0)
     elif action == ACTION_BUILD:
@@ -141,6 +147,51 @@ def _resolve_landing(game, player, dice_roll, controllers, action_log,
             f"(alquiler ${rent} a {prop.owner.name})")
 
 
+def _count_monopolies(game, player):
+    """Cuenta los grupos de color completos que posee el jugador."""
+    groups = set()
+    for prop in player.properties:
+        group = prop.color_group
+        if group not in (None, "none", "railroad", "utility"):
+            if game.owns_color_group(player, group):
+                groups.add(group)
+    return len(groups)
+
+
+def _classify_strategy(game, player, controllers, action_counts):
+    """Etiqueta la estrategia observada a partir de las acciones del agente."""
+    name = player.name
+    buys = controllers.properties_bought.get(name, 0)
+    builds = controllers.houses_built.get(name, 0)
+    flips = (controllers.mortgages_done.get(name, 0)
+             + controllers.unmortgages_done.get(name, 0))
+    houses = sum(prop.houses for prop in player.properties)
+    monopolies = _count_monopolies(game, player)
+    worth = max(1, game.get_net_worth(player))
+    cash_ratio = player.money / worth
+    property_count = len(player.properties)
+
+    total_actions = max(1, sum(action_counts.values()))
+    buy_ratio = action_counts.get("comprar", 0) / total_actions
+    build_ratio = action_counts.get("construir", 0) / total_actions
+    flip_ratio = (action_counts.get("hipotecar", 0)
+                  + action_counts.get("deshipotecar", 0)) / total_actions
+
+    if builds >= 3 or houses >= 3 or build_ratio >= 0.25:
+        return "Constructor"
+    if monopolies >= 1:
+        return "Monopolista"
+    if flips >= 3 or flip_ratio >= 0.25:
+        return "Especulador"
+    if buys >= 4 or buy_ratio >= 0.4 or property_count >= 4:
+        return "Agresivo"
+    if cash_ratio >= 0.65 and property_count <= 1:
+        return "Conservador"
+    if controllers.money_earned_go.get(name, 0) >= 3:
+        return "Oportunista"
+    return "Balanceado"
+
+
 def _winner(game):
     active = [p for p in game.players if not p.bankrupt]
     if len(active) == 1:
@@ -150,13 +201,15 @@ def _winner(game):
     return None
 
 
-def run_training_episode(agents, personality="Balanceado", max_turns=500,
+def run_training_episode(agents, personality="Balanceado", max_turns=None,
                          stop_check=None, pause_check=None,
                          turn_callback=None, seed=None):
     """Ejecuta un episodio completo y devuelve estadísticas.
 
     ``agents`` es un dict ``name -> {'agent': MonopolyAgent, 'color': str,
-    'is_rl': bool}``.
+    'is_rl': bool}``. ``max_turns=None`` (o ``0``) significa sin límite: el
+    episodio termina cuando queda un solo jugador activo o cuando
+    ``stop_check`` lo solicita.
     """
     if seed is not None:
         random.seed(seed)
@@ -194,12 +247,15 @@ def run_training_episode(agents, personality="Balanceado", max_turns=500,
     rewards = []
     losses = []
     action_log = []
+    action_counts = {name: {} for name in agents}
+    agent_rewards = {name: 0.0 for name in agents}
     turn_count = 0
 
     def should_stop():
         return stop_check is not None and stop_check()
 
-    while turn_count < max_turns and not should_stop():
+    unlimited = max_turns is None or max_turns <= 0
+    while (unlimited or turn_count < max_turns) and not should_stop():
         active = [p for p in game.players if not p.bankrupt]
         if len(active) <= 1:
             break
@@ -274,7 +330,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=500,
             action, log_prob = agent.select_action(state, legal_actions)
             success, description = apply_action(game, player, action)
             if success:
-                _record_action(controllers, player, action, description)
+                _record_action(controllers, player, action, description,
+                               action_counts)
                 action_log.append(f"T{turn_count} {player.name}: {description}")
 
             raw_reward = calculate_reward(
@@ -282,6 +339,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=500,
             reward = raw_reward - previous_rewards.get(player.name, 0.0)
             previous_rewards[player.name] = raw_reward
             rewards.append(reward)
+            agent_rewards[player.name] = (
+                agent_rewards.get(player.name, 0.0) + reward)
             agent.store_transition(state, log_prob, reward)
             # Actualizar por agente: el contador global impedía que los
             # jugadores de los turnos impares aprendieran en partidas de 2.
@@ -308,12 +367,44 @@ def run_training_episode(agents, personality="Balanceado", max_turns=500,
             if agent.loss_history:
                 losses.append(agent.loss_history[-1])
 
+    active_at_end = [p for p in game.players if not p.bankrupt]
+    if len(active_at_end) <= 1:
+        termination_reason = "victoria"
+    elif not unlimited and turn_count >= max_turns:
+        termination_reason = "limite_turnos"
+    elif stop_check is not None:
+        termination_reason = "detenido"
+    else:
+        termination_reason = "fin"
+
     winner = _winner(game)
+    net_worths = {}
+    property_counts = {}
+    house_counts = {}
+    monopolies = {}
+    strategies = {}
+    for player in game.players:
+        net_worths[player.name] = game.get_net_worth(player)
+        property_counts[player.name] = len(player.properties)
+        house_counts[player.name] = sum(
+            prop.houses for prop in player.properties)
+        monopolies[player.name] = _count_monopolies(game, player)
+        strategies[player.name] = _classify_strategy(
+            game, player, controllers, action_counts.get(player.name, {}))
+
     return {
         "winner": winner.name if winner else "Empate",
         "turns": turn_count,
+        "termination_reason": termination_reason,
         "rewards": rewards,
         "losses": losses,
         "action_log": action_log,
+        "agent_rewards": agent_rewards,
+        "action_counts": action_counts,
+        "net_worths": net_worths,
+        "property_counts": property_counts,
+        "house_counts": house_counts,
+        "monopolies": monopolies,
+        "strategies": strategies,
         "game": game,
     }

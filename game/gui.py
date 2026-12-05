@@ -504,7 +504,7 @@ class MonopolyGUI:
         # Crear ventana de diálogo personalizada
         dialog = ctk.CTkToplevel(self.root)
         dialog.title("Configuración de Jugadores y Agentes")
-        dialog.geometry("760x640")
+        dialog.geometry("760x600")
         dialog.configure(fg_color=FELT)
         dialog.transient(self.root)
         dialog.grab_set()
@@ -560,6 +560,7 @@ class MonopolyGUI:
 
         player_entries = []
         player_type_vars = []  # Para seleccionar humano/agente
+        player_frames = []
         colors = ["red", "blue", "green", "yellow", "purple", "orange"]
         color_names = ["Rojo", "Azul", "Verde", "Amarillo",
                        "Púrpura", "Naranja"]
@@ -576,7 +577,8 @@ class MonopolyGUI:
             player_frame = ctk.CTkFrame(
                 names_frame, fg_color=CREAM, corner_radius=7,
                 border_width=1, border_color=CREAM_DARK)
-            player_frame.pack(pady=4, padx=8, fill="x")
+            player_frame._monopoly_player_row = i
+            player_frames.append(player_frame)
 
             ctk.CTkFrame(
                 player_frame, width=12, height=12, corner_radius=6,
@@ -622,6 +624,21 @@ class MonopolyGUI:
             )
             type_combo.pack(side="right", padx=8, pady=6)
             player_type_vars.append(type_var)
+
+        def update_player_rows(*_args):
+            """Muestra únicamente las filas de los jugadores elegidos."""
+            num = max(2, min(10, int(num_players_var.get())))
+            for row in player_frames:
+                row.pack_forget()
+            for row in player_frames[:num]:
+                row.pack(pady=4, padx=8, fill="x")
+            try:
+                names_frame._parent_canvas.yview_moveto(0)
+            except AttributeError:
+                pass
+
+        num_players_var.trace_add("write", update_player_rows)
+        update_player_rows()
 
         # Checkbox para animación de dados
         anim_var = tk.BooleanVar(value=self.animate_dice)
@@ -1996,7 +2013,11 @@ class MonopolyGUI:
         for prop in current_player.properties:
             status = "HIPOTECADA" if prop.mortgaged else "Normal"
             houses_text = f" ({prop.houses} casas)" if prop.houses > 0 else ""
-            info_text = f"{prop.name}{houses_text}  ·  {status}  ·  Hipoteca: ${prop.price // 2}"
+            value = self.game.mortgage_value(prop)
+            lift_cost = self.game.unmortgage_cost(prop)
+            info_text = (f"{prop.name}{houses_text}  ·  {status}  ·  "
+                         f"Hipoteca: ${value}  ·  Levantar: ${lift_cost} "
+                         f"(+10%)")
 
             prop_frame = ctk.CTkFrame(
                 scroll, fg_color=CREAM, corner_radius=6,
@@ -2008,7 +2029,7 @@ class MonopolyGUI:
                          text_color=INK, anchor="w").pack(side="left", padx=10, pady=8, fill="x", expand=True)
 
             if prop.mortgaged:
-                cost = int(prop.price * 0.55)
+                cost = self.game.unmortgage_cost(prop)
                 ctk.CTkButton(prop_frame, text=f"Quitar hipoteca (${cost})",
                               command=lambda p=prop, d=dialog: self.unmortgage_action(p, d),
                               fg_color=BTN_GREEN, hover_color=BTN_GREEN_HOVER,
@@ -2016,7 +2037,7 @@ class MonopolyGUI:
                                                weight="bold"),
                               width=140, height=28, corner_radius=5).pack(side="right", padx=8)
             elif prop.houses == 0:
-                ctk.CTkButton(prop_frame, text=f"Hipotecar (+${prop.price // 2})",
+                ctk.CTkButton(prop_frame, text=f"Hipotecar (+${self.game.mortgage_value(prop)})",
                               command=lambda p=prop, d=dialog: self.mortgage_action(p, d),
                               fg_color=BTN_ORANGE, hover_color=BTN_ORANGE_HOVER,
                               font=ctk.CTkFont(family=FONT_UI, size=9,
@@ -2040,7 +2061,8 @@ class MonopolyGUI:
 
         if self.game.mortgage_property(current_player, property_obj):
             messagebox.showinfo("¡Hipoteca exitosa!",
-                                f"Hipotecaste {property_obj.name} y recibiste ${property_obj.price // 2}")
+                                f"Hipotecaste {property_obj.name} y recibiste "
+                                f"${self.game.mortgage_value(property_obj)}")
             self.update_players_display()
             self.draw_players_on_board()
             self._draw_owner_indicators()
@@ -2052,11 +2074,13 @@ class MonopolyGUI:
     def unmortgage_action(self, property_obj: Property, dialog):
         """Acción de quitar hipoteca"""
         current_player = self.game.players[self.game.current_player_index]
-        cost = int(property_obj.price * 0.55)
+        cost = self.game.unmortgage_cost(property_obj)
 
         if current_player.money < cost:
             messagebox.showerror(
-                "Sin dinero", f"Necesitas ${cost} para quitar la hipoteca")
+                "Sin dinero",
+                f"Necesitas ${cost} para quitar la hipoteca "
+                f"(valor + 10% de interés)")
             return
 
         if self.game.unmortgage_property(current_player, property_obj):
@@ -2070,123 +2094,9 @@ class MonopolyGUI:
         else:
             messagebox.showerror("Error", "No se pudo quitar la hipoteca")
 
-    def _start_auction(self, property_obj):
-        """Subasta una propiedad y aplica el resultado una sola vez."""
-        if property_obj.owner is not None:
-            return
-
-        active = [p for p in self.game.players
-                  if not p.bankrupt and p.money > 0]
-        if not active:
-            return
-
-        # Los agentes calculan su puja en el motor; los humanos la introducen
-        # en el diálogo. La transacción se aplica al final una sola vez.
-        agent_bidders = [p for p in active if not p.is_human]
-        winner, winning_bid = (None, 0)
-        if agent_bidders:
-            winner, winning_bid = self.game.auction_property(
-                property_obj, bidders=agent_bidders)
-
-        human_players = [p for p in active if p.is_human]
-        if human_players:
-            dialog = ctk.CTkToplevel(self.root)
-            dialog.title("Subasta")
-            dialog.geometry("560x520")
-            dialog.configure(fg_color=FELT_DEEP)
-            dialog.transient(self.root)
-            dialog.grab_set()
-
-            ctk.CTkLabel(
-                dialog, text="SUBASTA DE PROPIEDAD",
-                font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
-                text_color=GOLD_LIGHT,
-            ).pack(pady=(18, 4))
-            ctk.CTkLabel(
-                dialog, text=property_obj.name,
-                font=ctk.CTkFont(family=FONT_DISPLAY, size=22, weight="bold"),
-                text_color=CREAM,
-            ).pack(pady=(0, 2))
-            base_text = f"Precio base: {format_money(property_obj.price)}"
-            if winner is not None:
-                base_text += (f"  ·  Mejor puja de agente: "
-                              f"{format_money(winning_bid)}")
-            ctk.CTkLabel(
-                dialog, text=base_text,
-                font=ctk.CTkFont(family=FONT_UI, size=10),
-                text_color=TEXT_DIM,
-            ).pack(pady=(0, 12))
-
-            frame = ctk.CTkFrame(
-                dialog, fg_color=CREAM, corner_radius=8,
-                border_width=1, border_color=CREAM_DARK)
-            frame.pack(pady=(0, 12), padx=26, fill="both", expand=True)
-
-            ctk.CTkLabel(
-                frame, text="TU PUJA",
-                font=ctk.CTkFont(family=FONT_UI, size=9, weight="bold"),
-                text_color=GOLD_DARK,
-            ).pack(anchor="w", padx=16, pady=(10, 0))
-
-            bid_vars = {}
-            for p in human_players:
-                pf = ctk.CTkFrame(frame, fg_color=PAPER, corner_radius=6,
-                                  border_width=1, border_color=CREAM_DARK)
-                pf.pack(pady=5, padx=12, fill="x")
-                left = ctk.CTkFrame(pf, fg_color="transparent")
-                left.pack(side="left", padx=10, pady=8)
-                ctk.CTkLabel(
-                    left, text=p.name,
-                    font=ctk.CTkFont(family=FONT_DISPLAY, size=14,
-                                     weight="bold"),
-                    text_color=INK, height=18,
-                ).pack(anchor="w")
-                ctk.CTkLabel(
-                    left, text=f"Efectivo {format_money(p.money)}",
-                    font=ctk.CTkFont(family=FONT_UI, size=9),
-                    text_color=INK_SOFT, height=13,
-                ).pack(anchor="w")
-                var = tk.IntVar(value=0)
-                bid_vars[p.name] = var
-                ctk.CTkEntry(
-                    pf, textvariable=var, width=110, height=30,
-                    font=ctk.CTkFont(family=FONT_UI, size=12),
-                    fg_color=PAPER, text_color=INK,
-                    border_color=GOLD_DARK,
-                ).pack(side="right", padx=(0, 10), pady=10)
-                ctk.CTkLabel(
-                    pf, text="$",
-                    font=ctk.CTkFont(family=FONT_DISPLAY, size=16,
-                                     weight="bold"),
-                    text_color=INK_SOFT,
-                ).pack(side="right", padx=(0, 4))
-
-            ctk.CTkLabel(
-                frame, text="La puja más alta gana la propiedad.",
-                font=ctk.CTkFont(family=FONT_UI, size=9),
-                text_color=INK_SOFT,
-            ).pack(anchor="w", padx=16, pady=(2, 10))
-
-            def do_auction():
-                nonlocal winner, winning_bid
-                for p in human_players:
-                    try:
-                        bid = int(bid_vars[p.name].get())
-                    except (tk.TclError, ValueError):
-                        continue
-                    if bid > winning_bid and 0 < bid <= p.money:
-                        winner, winning_bid = p, bid
-                dialog.destroy()
-
-            ctk.CTkButton(
-                dialog, text="Cerrar Subasta", command=do_auction,
-                fg_color=BTN_GOLD, hover_color=BTN_GOLD_HOVER,
-                text_color=INK,
-                font=ctk.CTkFont(family=FONT_UI, size=13, weight="bold"),
-                width=190, height=40, corner_radius=6,
-            ).pack(pady=(0, 16))
-            dialog.wait_window()
-
+    def _complete_auction(self, property_obj, winner, winning_bid,
+                          notify=True):
+        """Aplica el resultado de una subasta una sola vez."""
         if winner is not None and winning_bid > 0:
             if self.game.apply_auction_result(property_obj, winner, winning_bid):
                 self.update_players_display()
@@ -2200,9 +2110,293 @@ class MonopolyGUI:
                     self.append_training_log(msg)
                 return
 
-        if any(p.is_human for p in active):
+        if notify:
             messagebox.showinfo("Subasta",
                                 f"Nadie compró {property_obj.name}")
+
+    def _start_auction(self, property_obj):
+        """Subasta por rondas con cierre temporizado tras la mejor puja."""
+        if property_obj.owner is not None:
+            return
+
+        active = [p for p in self.game.players
+                  if not p.bankrupt and p.money > 0]
+        if not active:
+            return
+
+        agent_bidders = [p for p in active if not p.is_human]
+        human_players = [p for p in active if p.is_human]
+
+        # Primera oferta de los agentes. A partir de aquí, las rondas del
+        # diálogo permiten que humanos y agentes se superen mutuamente.
+        winner, winning_bid = (None, 0)
+        if agent_bidders:
+            winner, winning_bid = self.game.auction_property(
+                property_obj, bidders=agent_bidders)
+
+        if not human_players:
+            self._complete_auction(property_obj, winner, winning_bid,
+                                   notify=False)
+            return
+
+        wait_seconds = max(1, int(getattr(self, "auction_wait_seconds", 6)))
+        tick_ms = 250
+        total_ticks = max(1, int(wait_seconds * 1000 / tick_ms))
+
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Subasta")
+        dialog.geometry("600x560")
+        dialog.configure(fg_color=FELT_DEEP)
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        ctk.CTkLabel(
+            dialog, text="SUBASTA DE PROPIEDAD",
+            font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
+            text_color=GOLD_LIGHT,
+        ).pack(pady=(18, 4))
+        ctk.CTkLabel(
+            dialog, text=property_obj.name,
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=22, weight="bold"),
+            text_color=CREAM,
+        ).pack(pady=(0, 2))
+        ctk.CTkLabel(
+            dialog, text=f"Precio base: {format_money(property_obj.price)}",
+            font=ctk.CTkFont(family=FONT_UI, size=10),
+            text_color=TEXT_DIM,
+        ).pack(pady=(0, 8))
+
+        status_var = tk.StringVar()
+        countdown_var = tk.StringVar()
+        hint_var = tk.StringVar(value="Puedes superar la oferta en cualquier momento.")
+
+        status_card = ctk.CTkFrame(
+            dialog, fg_color=CREAM, corner_radius=8,
+            border_width=1, border_color=CREAM_DARK)
+        status_card.pack(fill="x", padx=28, pady=(0, 8))
+        ctk.CTkLabel(
+            status_card, textvariable=status_var,
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=15, weight="bold"),
+            text_color=INK,
+        ).pack(anchor="w", padx=14, pady=(8, 0))
+        ctk.CTkLabel(
+            status_card, textvariable=countdown_var,
+            font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
+            text_color=BTN_RED,
+        ).pack(anchor="w", padx=14, pady=(0, 8))
+
+        frame = ctk.CTkScrollableFrame(
+            dialog, fg_color=CREAM, corner_radius=8, height=170,
+            border_width=1, border_color=CREAM_DARK,
+            scrollbar_button_color=CREAM_DARK,
+            scrollbar_button_hover_color=GOLD_DARK)
+        frame.pack(pady=(0, 10), padx=28, fill="both", expand=True)
+
+        ctk.CTkLabel(
+            frame, text="TU PUJA",
+            font=ctk.CTkFont(family=FONT_UI, size=9, weight="bold"),
+            text_color=GOLD_DARK,
+        ).pack(anchor="w", padx=16, pady=(10, 0))
+
+        bid_vars = {}
+        for p in human_players:
+            pf = ctk.CTkFrame(frame, fg_color=PAPER, corner_radius=6,
+                              border_width=1, border_color=CREAM_DARK)
+            pf.pack(pady=5, padx=12, fill="x")
+            left = ctk.CTkFrame(pf, fg_color="transparent")
+            left.pack(side="left", padx=10, pady=8)
+            ctk.CTkLabel(
+                left, text=p.name,
+                font=ctk.CTkFont(family=FONT_DISPLAY, size=14,
+                                 weight="bold"),
+                text_color=INK, height=18,
+            ).pack(anchor="w")
+            ctk.CTkLabel(
+                left, text=f"Efectivo {format_money(p.money)}",
+                font=ctk.CTkFont(family=FONT_UI, size=9),
+                text_color=INK_SOFT, height=13,
+            ).pack(anchor="w")
+            var = tk.IntVar(value=0)
+            bid_vars[p.name] = var
+            ctk.CTkEntry(
+                pf, textvariable=var, width=110, height=30,
+                font=ctk.CTkFont(family=FONT_UI, size=12),
+                fg_color=PAPER, text_color=INK,
+                border_color=GOLD_DARK,
+            ).pack(side="right", padx=(0, 10), pady=10)
+            ctk.CTkLabel(
+                pf, text="$",
+                font=ctk.CTkFont(family=FONT_DISPLAY, size=16,
+                                 weight="bold"),
+                text_color=INK_SOFT,
+            ).pack(side="right", padx=(0, 4))
+
+        ctk.CTkLabel(
+            frame, text="La puja más alta gana la propiedad. Los agentes "
+                        "pueden responder a tu oferta.",
+            font=ctk.CTkFont(family=FONT_UI, size=9),
+            text_color=INK_SOFT, wraplength=500, justify="left",
+        ).pack(anchor="w", padx=16, pady=(2, 6))
+        ctk.CTkLabel(
+            frame, textvariable=hint_var,
+            font=ctk.CTkFont(family=FONT_UI, size=9),
+            text_color=GOLD_DARK, wraplength=500, justify="left",
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+
+        closed = [False]
+        countdown_after_id = [None]
+        agent_after_id = [None]
+        ticks_left = [total_ticks]
+
+        def update_best_text():
+            if winner is not None and winning_bid > 0:
+                status_var.set(
+                    f"Mejor puja: {winner.name} · "
+                    f"{format_money(winning_bid)}")
+            else:
+                status_var.set("Aún no hay pujas")
+
+        def cancel_timer():
+            if countdown_after_id[0] is not None:
+                try:
+                    dialog.after_cancel(countdown_after_id[0])
+                except tk.TclError:
+                    pass
+                countdown_after_id[0] = None
+
+        def cancel_agent():
+            if agent_after_id[0] is not None:
+                try:
+                    dialog.after_cancel(agent_after_id[0])
+                except tk.TclError:
+                    pass
+                agent_after_id[0] = None
+
+        def finalize(consider_entries=True):
+            if closed[0]:
+                return
+            if consider_entries:
+                place_human_bids(schedule_response=False)
+            closed[0] = True
+            cancel_timer()
+            cancel_agent()
+            try:
+                dialog.destroy()
+            except tk.TclError:
+                pass
+
+        def tick():
+            countdown_after_id[0] = None
+            if closed[0]:
+                return
+            ticks_left[0] -= 1
+            if ticks_left[0] <= 0:
+                countdown_var.set("Cerrando subasta...")
+                finalize(consider_entries=False)
+                return
+            countdown_var.set(
+                f"Cierre automático en "
+                f"{ticks_left[0] * tick_ms / 1000:.1f} s")
+            countdown_after_id[0] = dialog.after(tick_ms, tick)
+
+        def reset_countdown():
+            if closed[0]:
+                return
+            cancel_timer()
+            ticks_left[0] = total_ticks
+            countdown_var.set(
+                f"Cierre automático en "
+                f"{ticks_left[0] * tick_ms / 1000:.1f} s")
+            countdown_after_id[0] = dialog.after(tick_ms, tick)
+
+        def schedule_agent_response(delay_ms=900):
+            if closed[0] or not agent_bidders:
+                return
+            cancel_agent()
+            agent_after_id[0] = dialog.after(delay_ms, agent_round)
+
+        def agent_round():
+            nonlocal winner, winning_bid
+            agent_after_id[0] = None
+            if closed[0]:
+                return
+            candidates = [
+                p for p in agent_bidders
+                if p is not winner
+                and self.game.auction_bid_limit(property_obj, p) > winning_bid
+            ]
+            random.shuffle(candidates)
+            for bidder in candidates:
+                limit = self.game.auction_bid_limit(property_obj, bidder)
+                step = max(5, int(property_obj.price * 0.1))
+                base = (int(property_obj.price * 0.5) if winner is None
+                        else winning_bid + step)
+                bid = min(limit, max(base, winning_bid + 1))
+                if bid <= winning_bid:
+                    continue
+                winner, winning_bid = bidder, bid
+                update_best_text()
+                reset_countdown()
+                hint_var.set("Un agente ha superado la oferta.")
+                schedule_agent_response()
+                return
+
+        def place_human_bids(schedule_response=True):
+            nonlocal winner, winning_bid
+            best_player = None
+            best_value = winning_bid
+            for p in human_players:
+                try:
+                    bid = int(bid_vars[p.name].get())
+                except (tk.TclError, ValueError):
+                    continue
+                if 0 < bid <= p.money and bid > best_value:
+                    best_player, best_value = p, bid
+            if best_player is None:
+                return False
+            winner, winning_bid = best_player, best_value
+            update_best_text()
+            reset_countdown()
+            if schedule_response:
+                schedule_agent_response()
+            return True
+
+        def on_bid():
+            if closed[0]:
+                return
+            if place_human_bids():
+                hint_var.set("Puja registrada. Esperando respuestas...")
+            else:
+                hint_var.set(
+                    "Introduce una puja mayor que la mejor oferta "
+                    "y dentro de tu efectivo.")
+
+        button_row = ctk.CTkFrame(dialog, fg_color=FELT_DEEP)
+        button_row.pack(pady=(0, 14))
+        ctk.CTkButton(
+            button_row, text="Pujar", command=on_bid,
+            fg_color=BTN_GREEN, hover_color=BTN_GREEN_HOVER,
+            font=ctk.CTkFont(family=FONT_UI, size=13, weight="bold"),
+            width=140, height=40, corner_radius=6,
+        ).pack(side="left", padx=6)
+        ctk.CTkButton(
+            button_row, text="Cerrar Subasta",
+            command=lambda: finalize(consider_entries=True),
+            fg_color=BTN_GOLD, hover_color=BTN_GOLD_HOVER,
+            text_color=INK,
+            font=ctk.CTkFont(family=FONT_UI, size=13, weight="bold"),
+            width=190, height=40, corner_radius=6,
+        ).pack(side="left", padx=6)
+
+        dialog.protocol("WM_DELETE_WINDOW",
+                        lambda: finalize(consider_entries=False))
+        update_best_text()
+        reset_countdown()
+        schedule_agent_response(delay_ms=1200)
+        dialog.wait_window()
+
+        self._complete_auction(property_obj, winner, winning_bid,
+                               notify=True)
 
     def check_victory(self):
         """Verifica si hay un ganador y detiene los turnos automáticos."""
@@ -2778,14 +2972,20 @@ class MonopolyGUI:
 
         try:
             trainer = TrainingVisualizer(self)
-            episodes, speed, num_agents, personality, load_existing = self._ask_episodes_dialog(trainer)
+            (episodes, speed, num_agents, personality, load_existing,
+             max_turns) = self._ask_episodes_dialog(trainer)
             if episodes is not None:
                 self.training_visualization_enabled = True
                 trainer.main_board_visualization = True
                 trainer.training_speed = speed
-                trainer.start_training_on_main_board(episodes, num_agents, personality, load_existing)
-                self._add_training_pause_button(trainer)
-                self._add_training_stop_button(trainer)
+                started = trainer.start_training_on_main_board(
+                    episodes, num_agents, personality, load_existing,
+                    max_turns=max_turns)
+                if started:
+                    trainer.create_stats_window()
+                    self._add_training_pause_button(trainer)
+                    self._add_training_stop_button(trainer)
+                    self._add_training_progress_button(trainer)
         except Exception as e:
             messagebox.showerror(
                 "Error",
@@ -2856,6 +3056,29 @@ class MonopolyGUI:
 
         ctk.CTkLabel(
             scroll_frame, text="0 = entrenamiento infinito (hasta detener manualmente)",
+            font=ctk.CTkFont(size=10),
+            text_color=TEXT_DIM
+        ).pack(pady=(0, 10))
+
+        ctk.CTkFrame(scroll_frame, height=2, fg_color=BG_DARK).pack(pady=5, padx=20, fill="x")
+
+        turns_var = tk.IntVar(value=2000)
+
+        ctk.CTkLabel(
+            scroll_frame, text="TURNOS POR EPISODIO",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=GOLD
+        ).pack(pady=(8, 2))
+
+        ctk.CTkEntry(
+            scroll_frame, textvariable=turns_var, width=150, height=32,
+            font=ctk.CTkFont(size=13),
+            fg_color=BG_MID, text_color=TEXT,
+            border_color=ACCENT
+        ).pack(pady=(2, 4))
+
+        ctk.CTkLabel(
+            scroll_frame, text="0 = sin límite · amplía el máximo anterior de 500",
             font=ctk.CTkFont(size=10),
             text_color=TEXT_DIM
         ).pack(pady=(0, 10))
@@ -2984,7 +3207,7 @@ class MonopolyGUI:
                      font=ctk.CTkFont(size=9),
                      text_color=TEXT_DIM).pack(pady=(0, 8))
 
-        result = [None, None, None, None, None]
+        result = [None, None, None, None, None, None]
 
         def on_ok():
             result[0] = episodes_var.get()
@@ -2992,6 +3215,7 @@ class MonopolyGUI:
             result[2] = agents_var.get()
             result[3] = personality_var.get()
             result[4] = load_existing_var.get()
+            result[5] = turns_var.get()
             dialog.destroy()
 
         def on_cancel():
@@ -3017,7 +3241,8 @@ class MonopolyGUI:
         ).pack(side="right", padx=8)
 
         dialog.wait_window()
-        return result[0], result[1], result[2], result[3], result[4]
+        return (result[0], result[1], result[2], result[3], result[4],
+                result[5])
 
     def _add_training_pause_button(self, trainer):
         self._trainer = trainer
@@ -3042,9 +3267,21 @@ class MonopolyGUI:
         )
         self.training_stop_btn.pack(pady=5, padx=10, fill=tk.X)
 
+    def _add_training_progress_button(self, trainer):
+        self.training_progress_btn = ctk.CTkButton(
+            self.control_frame,
+            text="Ver Progreso",
+            command=trainer.create_stats_window,
+            fg_color=BTN_BLUE,
+            hover_color=BTN_BLUE_HOVER,
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.training_progress_btn.pack(pady=5, padx=10, fill=tk.X)
+
     def _remove_training_controls(self):
-        """Elimina los botones temporales de pausa/detener."""
-        for name in ("training_pause_btn", "training_stop_btn"):
+        """Elimina los botones temporales de pausa/detener/progreso."""
+        for name in ("training_pause_btn", "training_stop_btn",
+                     "training_progress_btn"):
             button = getattr(self, name, None)
             if button is not None:
                 try:
