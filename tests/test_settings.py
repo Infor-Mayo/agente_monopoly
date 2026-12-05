@@ -9,12 +9,14 @@ def test_settings_roundtrip(tmp_path):
     settings.set("animate_dice", False)
     settings.set("animation_speed", 123)
     settings.set("last_num_players", 6)
+    settings.set("model_dir", "C:/modelos")
     assert settings.save()
 
     loaded = Settings(path)
     assert loaded.get("animate_dice") is False
     assert loaded.get("animation_speed") == 123
     assert loaded.get("last_num_players") == 6
+    assert loaded.get("model_dir") == "C:/modelos"
 
 
 def test_settings_reset(tmp_path):

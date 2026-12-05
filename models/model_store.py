@@ -58,7 +58,12 @@ def default_model_dir():
 
 
 def _model_dir(model_dir=None):
-    return Path(model_dir) if model_dir else default_model_dir()
+    directory = Path(model_dir) if model_dir else default_model_dir()
+    if not directory.is_absolute():
+        # Las rutas relativas (por defecto "agents") se resuelven contra la
+        # raíz del proyecto o del ejecutable, no contra el directorio actual.
+        directory = project_root() / directory
+    return directory
 
 
 def index_path(model_dir=None):

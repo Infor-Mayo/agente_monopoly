@@ -57,6 +57,16 @@ def test_gui_player_panel_updates_without_dialog(gui):
     assert "props" in gui._player_widgets[0]["detail"].cget("text")
 
 
+def test_special_icons_fit_inside_their_squares(gui):
+    for position in (5, 12, 15, 28):
+        bbox = gui.board_canvas.bbox(f"icon_{position}")
+        assert bbox is not None
+        x, y, w, h = gui.renderer._square_coords(position)
+        x1, y1, x2, y2 = bbox
+        assert x <= x1 and x2 <= x + w
+        assert y <= y1 and y2 <= y + h
+
+
 def test_gui_draws_ten_players_without_error(gui):
     from game.engine import Player
 
@@ -70,6 +80,12 @@ def test_gui_draws_ten_players_without_error(gui):
     gui.draw_players_on_board()
     gui.root.update_idletasks()
     assert len(gui.board_canvas.find_withtag("player")) == 20
+
+    x, y, w, h = gui.renderer._square_coords(5)
+    for item in gui.board_canvas.find_withtag("player"):
+        x1, y1, x2, y2 = gui.board_canvas.coords(item)
+        assert x <= x1 and x2 <= x + w
+        assert y <= y1 and y2 <= y + h
 
 
 def test_new_game_resets_and_reenables_setup(gui, monkeypatch):
@@ -221,6 +237,60 @@ def test_build_sell_mortgage_actions_keep_state_consistent(gui, monkeypatch):
     assert player.money == (money_before - prop.house_cost
                             + prop.house_cost // 2 + prop.price // 2
                             - int(prop.price * 0.55))
+
+
+def test_card_landing_charges_double_railroad_and_utility_dice(gui):
+    from game.engine import Player
+
+    owner = Player(name="Dueño", color="red", is_human=False)
+    tenant = Player(name="Inquilino", color="blue", is_human=False)
+    gui.game.players = [owner, tenant]
+
+    railroad = gui.game.get_property_at_position(5)
+    railroad.owner = owner
+    owner.properties.append(railroad)
+    owner.money = 0
+    tenant.money = 1000
+    gui._process_card_landing(tenant, 7, 5, dice_roll=7, multiplier=2)
+    assert tenant.money == 950
+    assert owner.money == 50
+
+    utility = gui.game.get_property_at_position(12)
+    utility.owner = owner
+    owner.properties.append(utility)
+    owner.money = 0
+    tenant.money = 1000
+    gui._process_card_landing(tenant, 22, 12, dice_roll=8)
+    assert tenant.money == 968
+    assert owner.money == 32
+
+
+def test_tax_deducts_and_bankrupts_without_negative_balance(gui, monkeypatch):
+    from game.engine import Player
+    from game import gui as gui_module
+
+    monkeypatch.setattr(gui_module.messagebox, "showinfo",
+                        lambda *a, **k: None)
+    payer = Player(name="Ana", color="red", is_human=False)
+    other = Player(name="Beto", color="blue", is_human=False)
+    gui.game.players = [payer, other]
+    gui.game.current_player_index = 0
+
+    payer.money = 500
+    gui.process_special_square(payer, 4)
+    assert payer.money == 300
+
+    prop = gui.game.get_property_at_position(1)
+    prop.owner = payer
+    payer.properties.append(prop)
+    payer.money = 100
+    gui.process_special_square(payer, 4)
+
+    assert payer.bankrupt is True
+    assert payer.money == 0
+    assert payer.properties == []
+    assert prop.owner is None
+    assert other.bankrupt is False
 
 
 def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):

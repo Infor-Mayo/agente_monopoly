@@ -259,26 +259,38 @@ class MonopolyGame:
 
         elif action == "pay_all_players":
             amount = card["amount"]
-            for other_player in self.players:
-                if other_player != player and not other_player.bankrupt:
-                    if player.money >= amount:
-                        player.money -= amount
-                        other_player.money += amount
-                    else:
-                        player.bankrupt = True
-                        break
-            message += f"\n\nPagaste ${amount} a cada jugador"
+            bankrupt = False
+            for other_player in list(self.players):
+                if other_player == player or other_player.bankrupt:
+                    continue
+                if player.money >= amount:
+                    player.money -= amount
+                    other_player.money += amount
+                else:
+                    # El acreedor recibe el efectivo restante y las
+                    # propiedades mediante la bancarrota del motor.
+                    self.bankrupt_player(player, other_player)
+                    bankrupt = True
+                    break
+            if bankrupt:
+                message += (f"\n\nNo pudiste pagar ${amount} a cada jugador: "
+                            f"¡bancarrota!")
+            else:
+                message += f"\n\nPagaste ${amount} a cada jugador"
 
         elif action == "collect_from_all":
             amount = card["amount"]
-            for other_player in self.players:
-                if other_player != player and not other_player.bankrupt:
-                    if other_player.money >= amount:
-                        other_player.money -= amount
-                        player.money += amount
-                    else:
-                        player.money += other_player.money
-                        other_player.money = 0
+            for other_player in list(self.players):
+                if other_player == player or other_player.bankrupt:
+                    continue
+                if other_player.money >= amount:
+                    other_player.money -= amount
+                    player.money += amount
+                else:
+                    # Paga lo que pueda y quiebra a favor del jugador.
+                    self.bankrupt_player(other_player, player)
+                    message += (f"\n\n{other_player.name} no pudo pagar y "
+                                f"cayó en bancarrota")
             message += f"\n\nCobraste ${amount} de cada jugador"
 
         elif action == "move_to_nearest":
@@ -475,7 +487,10 @@ class MonopolyGame:
         if player.bankrupt and not player.properties and player.money <= 0:
             return
         player.bankrupt = True
+        payout = player.money
         player.money = 0
+        if creditor is not None and not creditor.bankrupt:
+            creditor.money += payout
         for prop in list(player.properties):
             player.properties.remove(prop)
             if creditor is not None and not creditor.bankrupt:

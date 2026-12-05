@@ -63,6 +63,7 @@ class MonopolyGUI:
         self.last_dice_roll = (0, 0)
         self.animate_dice = bool(self.settings.get("animate_dice", True))
         self.animation_speed = int(self.settings.get("animation_speed", 200))
+        self.model_dir = str(self.settings.get("model_dir") or "")
         self.training_visualization_enabled = False
         self._training_active = False
         self._agent_turn_scheduled = False
@@ -508,7 +509,8 @@ class MonopolyGUI:
                     try:
                         if not RL_AGENT_AVAILABLE:
                             raise ImportError("PyTorch no está disponible")
-                        rl_agent, model_path = load_agent_for_color(player_color)
+                        rl_agent, model_path = load_agent_for_color(
+                            player_color, self.model_dir or None)
                         if rl_agent is None:
                             rl_agent = MonopolyAgent(
                                 state_size=20, action_size=10)
@@ -1840,9 +1842,11 @@ class MonopolyGUI:
 
     def show_options(self):
         """Muestra el menú de opciones y ajustes"""
+        from .ui_theme import DIALOG_OPTIONS_SIZE
+
         dialog = ctk.CTkToplevel(self.root)
         dialog.title("⚙️ Opciones y Ajustes")
-        dialog.geometry("500x400")
+        dialog.geometry(DIALOG_OPTIONS_SIZE)
         dialog.configure(fg_color="#2E8B57")
         dialog.transient(self.root)
         dialog.grab_set()
@@ -1857,7 +1861,7 @@ class MonopolyGUI:
         title.pack(pady=20)
 
         # Frame principal
-        scroll_frame = ctk.CTkFrame(dialog, fg_color="#3a9f6e")
+        scroll_frame = ctk.CTkScrollableFrame(dialog, fg_color="#3a9f6e")
         scroll_frame.pack(pady=10, padx=30, fill="both", expand=True)
 
         # Animación de dados
@@ -1938,6 +1942,40 @@ class MonopolyGUI:
             text_color="white"
         ).pack(side="right")
 
+        # Carpeta de modelos
+        models_frame = ctk.CTkFrame(scroll_frame, fg_color="#2d7a56")
+        models_frame.pack(pady=10, padx=15, fill="x")
+
+        ctk.CTkLabel(
+            models_frame,
+            text="📁 Carpeta de modelos:",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white"
+        ).pack(anchor="w", padx=15, pady=(10, 2))
+
+        model_var = tk.StringVar(value=self.model_dir)
+        model_row = ctk.CTkFrame(models_frame, fg_color="transparent")
+        model_row.pack(fill="x", padx=15, pady=(0, 10))
+
+        def browse_models():
+            from tkinter import filedialog
+            initial = model_var.get().strip()
+            options = {"initialdir": initial} if initial else {}
+            directory = filedialog.askdirectory(**options)
+            if directory:
+                model_var.set(directory)
+
+        ctk.CTkButton(
+            model_row, text="Examinar...", command=browse_models,
+            fg_color="#4CAF50", hover_color="#45a049",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            width=90
+        ).pack(side="right")
+        ctk.CTkEntry(
+            model_row, textvariable=model_var,
+            font=ctk.CTkFont(size=11)
+        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
+
         # Información del tablero
         info_frame = ctk.CTkFrame(scroll_frame, fg_color="#2d7a56")
         info_frame.pack(pady=15, padx=15, fill="x")
@@ -1957,22 +1995,24 @@ class MonopolyGUI:
         def on_save():
             self.animate_dice = bool(anim_var.get())
             self.animation_speed = int(speed_var.get())
+            self.model_dir = model_var.get().strip()
             self.settings.set("animate_dice", self.animate_dice)
             self.settings.set("animation_speed", self.animation_speed)
+            self.settings.set("model_dir", self.model_dir)
             self.settings.save()
             messagebox.showinfo(
                 "✅ Guardado", "Configuración guardada correctamente")
             dialog.destroy()
 
         def on_reset():
-            from .settings import DEFAULTS
-            self.animate_dice = bool(DEFAULTS["animate_dice"])
-            self.animation_speed = int(DEFAULTS["animation_speed"])
-            self.settings.set("animate_dice", self.animate_dice)
-            self.settings.set("animation_speed", self.animation_speed)
-            self.settings.save()
+            self.settings.reset()
+            self.animate_dice = bool(self.settings.get("animate_dice", True))
+            self.animation_speed = int(
+                self.settings.get("animation_speed", 200))
+            self.model_dir = str(self.settings.get("model_dir") or "")
             anim_var.set(self.animate_dice)
             speed_var.set(self.animation_speed)
+            model_var.set(self.model_dir)
             anim_switch.configure(
                 text="Activada" if self.animate_dice else "Desactivada")
             speed_value_label.configure(text=f"{self.animation_speed}ms")

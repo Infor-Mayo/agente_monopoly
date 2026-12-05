@@ -18,7 +18,8 @@ sobre el motor del juego.
 - Agentes RL que juegan solos, cargados desde `agents/*.pth`.
 - Entrenamiento visual en el tablero principal o por consola.
 - Reinicio limpio de partida sin cerrar la aplicación.
-- Opciones persistentes (animación de dados, velocidad, último número de jugadores).
+- Opciones persistentes (animación de dados, velocidad, último número de
+  jugadores y carpeta de modelos).
 
 ## Instalación
 
@@ -111,6 +112,9 @@ Agente_Azul_final_Balanceado_20260608_180553.pth
 - Los checkpoints antiguos con claves `network.0.weight` **no** son compatibles.
 - `agents/*.pth` y `agents/index.json` están ignorados por Git para no
   versionar cientos de MB.
+- En **Opciones** puedes cambiar la carpeta de modelos; se usa tanto para
+  cargar agentes como para guardar los checkpoints del entrenamiento. Las
+  rutas relativas se resuelven contra la raíz del proyecto o del ejecutable.
 
 ## Pruebas
 

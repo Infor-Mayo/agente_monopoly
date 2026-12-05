@@ -187,6 +187,21 @@ def test_registry_retains_best_and_latest_only(tmp_path):
         cases[0][0], cases[3][0], cases[4][0]}
 
 
+def test_relative_model_dir_resolves_against_project_root(tmp_path, monkeypatch):
+    from models import model_store
+
+    monkeypatch.setattr(model_store, "project_root", lambda: tmp_path)
+    relative = tmp_path / "modelos"
+    relative.mkdir()
+    MonopolyAgent(20, 10).save_model(
+        relative / "Agente_Rojo_ep1_Balanceado_20260101_000000.pth")
+
+    models = model_store.list_models("modelos")
+    assert len(models) == 1
+    found = model_store.find_best_model("red", "modelos")
+    assert found["path"].parent == relative
+
+
 def test_registry_falls_back_when_best_file_is_missing(tmp_path):
     from models.model_store import (
         find_best_model,

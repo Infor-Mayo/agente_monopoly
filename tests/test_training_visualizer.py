@@ -24,7 +24,8 @@ def _trainer(monkeypatch, tmp_path):
     pytest.importorskip("customtkinter")
     import game.training_visualizer as visualizer
 
-    monkeypatch.setattr(visualizer, "ensure_model_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        visualizer, "ensure_model_dir", lambda *args, **kwargs: tmp_path)
     trainer = visualizer.TrainingVisualizer(_FakeGui())
     trainer.agents = {
         "Agente_Rojo": {

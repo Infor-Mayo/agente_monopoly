@@ -21,6 +21,7 @@ from models.model_store import (
 class TrainingVisualizer:
     def __init__(self, parent_gui):
         self.parent_gui = parent_gui
+        self.model_dir = getattr(parent_gui, "model_dir", None) or None
         self.training_running = False
         self.training_thread = None
         self.episode_count = 0
@@ -610,7 +611,7 @@ class TrainingVisualizer:
         self._post_ui(ui)
 
     def _save_models(self, episode=None):
-        save_dir = ensure_model_dir()
+        save_dir = ensure_model_dir(self.model_dir)
         ep_label = str(episode) if episode is not None else "final"
         timestamp = time.strftime("%Y%m%d_%H%M%S")
         rewards = self.training_stats.get('rewards', [])
@@ -651,6 +652,7 @@ class TrainingVisualizer:
 
     def load_saved_agents(self, model_dir=None):
         """Carga el mejor modelo compatible de cada color."""
+        model_dir = model_dir or self.model_dir
         colors = list(COLOR_TO_NAME.keys())
         loaded = {}
         for color in colors:
@@ -686,7 +688,7 @@ class TrainingVisualizer:
             self.agents = {}
             if load_existing:
                 for color in colors[:requested]:
-                    agent, path = load_agent_for_color(color)
+                    agent, path = load_agent_for_color(color, self.model_dir)
                     if agent is not None:
                         self.agents[f"Agente_{COLOR_TO_NAME[color]}"] = {
                             'agent': agent,

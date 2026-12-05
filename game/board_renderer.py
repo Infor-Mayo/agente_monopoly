@@ -1,5 +1,18 @@
 import tkinter as tk
+
 from .data import BOARD_PROPERTIES, PROPERTY_COLORS
+from .ui_theme import (
+    BG_BOARD,
+    BG_CARD_CHANCE,
+    BG_CARD_COMMUNITY,
+    BG_CARD_TAX,
+    BG_PARCHMENT,
+    BG_RAILROAD,
+    BG_UTILITY,
+    BG_WHITE,
+    TEXT_DARK,
+    TEXT_DARK_GREEN,
+)
 
 
 class BoardRenderer:
@@ -24,7 +37,7 @@ class BoardRenderer:
 
         self.canvas.create_rectangle(
             MARGIN, MARGIN, MARGIN + BOARD, MARGIN + BOARD,
-            outline="#1a5c2a", width=4, fill="#e8e0c8"
+            outline="#1a5c2a", width=4, fill=BG_PARCHMENT
         )
 
         self._draw_squares()
@@ -70,7 +83,7 @@ class BoardRenderer:
                 self._draw_property_square(pos, x, y, w, h, data)
 
     def _draw_corner(self, pos, x, y, w, h, data):
-        fill = "#e8e0c8"
+        fill = BG_PARCHMENT
         self.canvas.create_rectangle(
             x, y, x + w, y + h, fill=fill, outline="black", width=3
         )
@@ -108,15 +121,15 @@ class BoardRenderer:
                 fill="#444", width=2
             )
             self.canvas.create_text(
-                cx - w / 6, cy - h * 0.15, text="🔒",
-                font=("Arial", 16), fill="black"
+                cx, cy, text="🔒",
+                font=("Arial", 14), fill="black"
             )
             self.canvas.create_text(
-                cx + w / 4, cy, text="CÁRCEL",
+                cx + w / 3, cy, text="CÁRCEL",
                 font=("Arial", 8, "bold"), fill="black"
             )
             self.canvas.create_text(
-                cx - w / 4, cy - h * 0.10, text="VISITA",
+                cx - w / 3, cy, text="VISITA",
                 font=("Arial", 7), fill="#555"
             )
 
@@ -153,7 +166,7 @@ class BoardRenderer:
             )
 
     def _draw_property_square(self, pos, x, y, w, h, data):
-        fill = "white"
+        fill = BG_WHITE
         self.canvas.create_rectangle(
             x, y, x + w, y + h, fill=fill, outline="black", width=1
         )
@@ -166,14 +179,14 @@ class BoardRenderer:
             self._draw_color_bar(pos, x, y, w, h, bar_fill, color_bar)
         elif stype == "railroad":
             self.canvas.create_rectangle(
-                x, y, x + w, y + h, fill="#F5F5F5", outline="black", width=1
+                x, y, x + w, y + h, fill=BG_BOARD, outline="black", width=1
             )
-            self._draw_color_bar(pos, x, y, w, h, "#2C3E50", color_bar)
+            self._draw_color_bar(pos, x, y, w, h, BG_RAILROAD, color_bar)
         elif stype == "utility":
-            self._draw_color_bar(pos, x, y, w, h, "#00838F", color_bar)
+            self._draw_color_bar(pos, x, y, w, h, BG_UTILITY, color_bar)
         elif stype == "chance":
             self.canvas.create_rectangle(
-                x, y, x + w, y + h, fill="#FF8C00", outline="black", width=1
+                x, y, x + w, y + h, fill=BG_CARD_CHANCE, outline="black", width=1
             )
             cx, cy = self._get_center(pos)
             self.canvas.create_text(
@@ -183,7 +196,7 @@ class BoardRenderer:
             return
         elif stype == "community_chest":
             self.canvas.create_rectangle(
-                x, y, x + w, y + h, fill="#4A90D9", outline="black", width=1
+                x, y, x + w, y + h, fill=BG_CARD_COMMUNITY, outline="black", width=1
             )
             cx, cy = self._get_center(pos)
             self.canvas.create_text(
@@ -192,7 +205,7 @@ class BoardRenderer:
             )
             return
         elif stype == "tax":
-            fill = "#FFD700"
+            fill = BG_CARD_TAX
             self.canvas.create_rectangle(
                 x, y, x + w, y + h, fill=fill, outline="black", width=1
             )
@@ -270,7 +283,7 @@ class BoardRenderer:
                 return
             self.canvas.create_text(
                 px, py, text=f"${price}",
-                font=("Arial", 6, "bold"), fill="#333", angle=pa
+                font=("Arial", 6, "bold"), fill=TEXT_DARK, angle=pa
             )
 
     def _draw_special_icon(self, pos, x, y, w, h, data):
@@ -279,15 +292,16 @@ class BoardRenderer:
             return
 
         icon = "🚂" if stype == "railroad" else "💡"
-        # Colocar el icono en el borde libre de la casilla para no tapar el nombre.
+        # El icono va en la franja de color, en el borde opuesto al precio,
+        # para no superponerse con el nombre de la casilla.
         if 1 <= pos <= 9:
-            cx, cy = x + w / 2, y + 11
+            cx, cy = x + w / 2, y + 10
         elif 11 <= pos <= 19:
-            cx, cy = x + 18, y + h / 2
+            cx, cy = x + 10, y + h / 2
         elif 21 <= pos <= 29:
-            cx, cy = x + w / 2, y + h - 11
+            cx, cy = x + w / 2, y + h - 10
         elif 31 <= pos <= 39:
-            cx, cy = x + w - 18, y + h / 2
+            cx, cy = x + w - 10, y + h / 2
         else:
             return
 
@@ -343,14 +357,14 @@ class BoardRenderer:
         self.canvas.create_rectangle(
             cx - outer / 2, cy - outer / 2,
             cx + outer / 2, cy + outer / 2,
-            fill="#e8e0c8", outline="black", width=3
+            fill=BG_PARCHMENT, outline="black", width=3
         )
 
         inner = outer * 0.85
         self.canvas.create_rectangle(
             cx - inner / 2, cy - inner / 2,
             cx + inner / 2, cy + inner / 2,
-            fill="white", outline="black", width=2
+            fill=BG_WHITE, outline="black", width=2
         )
 
         self.canvas.create_text(
@@ -360,7 +374,7 @@ class BoardRenderer:
 
         self.canvas.create_text(
             cx, cy - 20, text="MONIPOLIAGENT",
-            font=("Arial", 10, "bold"), fill="#333"
+            font=("Arial", 10, "bold"), fill=TEXT_DARK
         )
 
         self.canvas.create_line(
@@ -382,7 +396,7 @@ class BoardRenderer:
 
         self.canvas.create_text(
             cx, cy + 55, text="$200",
-            font=("Arial", 14, "bold"), fill="#006400"
+            font=("Arial", 14, "bold"), fill=TEXT_DARK_GREEN
         )
 
     def draw_players(self, players, get_color_fn=None, get_jail_fn=None):
