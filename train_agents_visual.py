@@ -217,7 +217,11 @@ class VisualTrainingEnvironment:
         self.episode_offset = 0
         if resume_models:
             stored = int(state.get("episode") or 0)
-            self.episode_offset = max(stored, latest_training_episode())
+            # El estado de la sesión manda; el escaneo de checkpoints es solo
+            # un respaldo cuando no hay estado (puede haber modelos antiguos
+            # de otras sesiones con números de episodio más altos).
+            self.episode_offset = (
+                stored if stored > 0 else latest_training_episode())
 
         self.training_stats = {
             "episodes_completed": 0,

@@ -159,8 +159,10 @@ def test_console_trainer_resumes_from_latest_state(monkeypatch, tmp_path):
     monkeypatch.setattr(trainer_module, "ensure_model_dir", lambda: tmp_path)
     monkeypatch.setattr(
         trainer_module, "load_training_state", lambda *a, **k: dict(state))
+    # Aunque haya checkpoints viejos con numeros mas altos, el estado de la
+    # sesion (episodio 5) es el que decide donde continuar.
     monkeypatch.setattr(
-        trainer_module, "latest_training_episode", lambda *a, **k: 5)
+        trainer_module, "latest_training_episode", lambda *a, **k: 450)
     monkeypatch.setattr(
         trainer_module, "load_latest_agent_for_color",
         lambda *a, **k: (MonopolyAgent(20, 10), None))

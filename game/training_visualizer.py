@@ -429,6 +429,13 @@ class TrainingVisualizer:
     def _load_state(self):
         return load_training_state(self.model_dir)
 
+    def _resume_episode(self, state):
+        """Episodio desde el que continuar; el estado manda sobre el escaneo."""
+        stored = int(state.get('episode') or 0)
+        if stored > 0:
+            return stored
+        return latest_training_episode(self.model_dir)
+
     def _save_state(self):
         if not self.agents:
             return None
@@ -516,9 +523,7 @@ class TrainingVisualizer:
         self._create_agents(num_agents, load_latest=True)
         self.episode_offset = 0
         if state:
-            self.episode_offset = max(
-                int(state.get('episode') or 0),
-                latest_training_episode(self.model_dir))
+            self.episode_offset = self._resume_episode(state)
         self._reset_stats()
         if state and self.episode_offset:
             self._restore_state(state)
@@ -1071,9 +1076,7 @@ class TrainingVisualizer:
 
         self.episode_offset = 0
         if resume:
-            self.episode_offset = max(
-                int(state.get('episode') or 0),
-                latest_training_episode(self.model_dir))
+            self.episode_offset = self._resume_episode(state)
 
         for name, info in self.agents.items():
             info['personality'] = self.personalities.get(
