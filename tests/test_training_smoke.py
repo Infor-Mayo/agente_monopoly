@@ -3,7 +3,7 @@
 import pytest
 
 from models.monopoly_agent import MonopolyAgent
-from models.model_store import list_models, load_index
+from models.model_store import list_models, load_index, register_model
 from game.training_env import run_training_episode
 
 
@@ -96,6 +96,94 @@ def test_console_trainer_saves_each_agent_personality(monkeypatch, tmp_path):
     assert red["models"][0]["personality"] == "Monopolista"
     assert blue["models"][0]["personality"] == "Especulador"
     assert red["latest"].endswith(".pth")
+
+
+def test_training_checkpoint_roundtrip_and_latest(tmp_path):
+    from game.training_checkpoint import (
+        latest_training_episode,
+        load_training_state,
+        save_training_state,
+    )
+
+    assert load_training_state(tmp_path) == {}
+    save_training_state({"episode": 7, "wins": {"Agente_Rojo": 3}},
+                        model_dir=tmp_path)
+    state = load_training_state(tmp_path)
+    assert state["episode"] == 7
+    assert state["version"] == 1
+
+    first = tmp_path / "Agente_Rojo_ep5_Balanceado_20260101_000000.pth"
+    second = tmp_path / "Agente_Rojo_ep12_Balanceado_20260102_000000.pth"
+    for path, episode in ((first, 5), (second, 12)):
+        agent = MonopolyAgent(20, 10)
+        agent.save_model(path, episodes=episode)
+        register_model(path, {"agent": "Agente_Rojo", "color": "red",
+                              "episodes": episode}, model_dir=tmp_path)
+
+    assert latest_training_episode(tmp_path) == 12
+
+
+def test_console_trainer_resumes_from_latest_state(monkeypatch, tmp_path):
+    import train_agents_visual as trainer_module
+
+    state = {
+        "episode": 5,
+        "num_agents": 2,
+        "wins": {"Agente_Rojo": 3, "Agente_Azul": 2},
+        "agent_rewards": {"Agente_Rojo": 7.5, "Agente_Azul": 2.5},
+        "total_rewards": 10.0,
+        "reward_steps": 5,
+        "personalities": {
+            "Agente_Rojo": "Monopolista",
+            "Agente_Azul": "Constructor",
+        },
+        "termination_mode": "total_minus_one",
+    }
+    seeds = []
+    saved_states = []
+
+    def fake_episode(agents, **kwargs):
+        seeds.append(kwargs["seed"])
+        return {
+            "winner": "Agente_Rojo",
+            "rewards": [1.0, 0.5],
+            "losses": [0.1],
+            "agent_rewards": {"Agente_Rojo": 1.0, "Agente_Azul": 0.5},
+            "net_worths": {"Agente_Rojo": 1600, "Agente_Azul": 1400},
+            "strategies": {"Agente_Rojo": "expansion"},
+            "action_counts": {"Agente_Rojo": {"comprar": 1}},
+            "termination_reason": "victoria",
+        }
+
+    monkeypatch.setattr(trainer_module, "run_training_episode", fake_episode)
+    monkeypatch.setattr(trainer_module, "ensure_model_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        trainer_module, "load_training_state", lambda *a, **k: dict(state))
+    monkeypatch.setattr(
+        trainer_module, "latest_training_episode", lambda *a, **k: 5)
+    monkeypatch.setattr(
+        trainer_module, "load_latest_agent_for_color",
+        lambda *a, **k: (MonopolyAgent(20, 10), None))
+    monkeypatch.setattr(
+        trainer_module, "save_training_state",
+        lambda data, *a, **k: saved_states.append(dict(data)))
+
+    trainer = trainer_module.VisualTrainingEnvironment()
+    trainer.run_training_session(
+        episodes=1, num_agents=2, max_turns=10,
+        resume=True, save_every=0)
+
+    assert seeds == [5]
+    assert trainer.episode_offset == 5
+    assert trainer._total_episodes() == 6
+    assert trainer.training_stats["wins"]["Agente_Rojo"] == 4
+    assert trainer.training_stats["wins"]["Agente_Azul"] == 2
+    assert trainer.agents["Agente_Rojo"]["personality"] == "Monopolista"
+    assert saved_states[-1]["episode"] == 6
+    assert saved_states[-1]["num_agents"] == 2
+    index = load_index(tmp_path)
+    assert index["agents"]["Agente_Rojo"]["latest"].startswith(
+        "Agente_Rojo_ep6_")
 
 
 def test_console_trainer_registers_best_and_latest(monkeypatch, tmp_path):

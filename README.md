@@ -125,9 +125,16 @@ venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
 - `--termination` decide cuándo acaba el episodio:
   - `total_minus_one` (por defecto): hasta que todos menos uno quiebren.
   - `first_player`: hasta que quiebre el primer jugador de la partida.
-- `--load-existing` continúa desde el mejor modelo compatible de cada color.
+- `--load-existing` empieza una sesión nueva usando el mejor modelo compatible
+  de cada color. Para continuar donde se quedó, vuelve a ejecutar el comando
+  **sin** `--load-existing`: el progreso se reanuda solo desde `agents/`.
+- `--fresh` ignora el progreso guardado y empieza de cero.
+- `--save-every 25` autoguarda modelos y estado cada 25 episodios (por
+  defecto). Con `0` solo guarda al terminar. Si se corta la luz, la próxima
+  ejecución continúa desde el último autoguardado.
 - Cada sesión guarda checkpoints en `agents/`, con la personalidad de cada
-  agente en el nombre y en el índice.
+  agente en el nombre y en el índice. El estado de la sesión se guarda en
+  `agents/training_state.json`.
 - El progreso muestra recompensa media por agente, patrimonio, acciones
   realizadas, estrategia detectada (constructor, monopolista, agresivo,
   conservador, especulador, oportunista o balanceado) y el motivo de cierre

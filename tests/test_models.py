@@ -157,6 +157,26 @@ def test_registry_selects_best_by_win_rate(tmp_path):
     assert len(data["models"]) == 3
 
 
+def test_load_latest_agent_prefers_last_saved_not_best(tmp_path):
+    from models.model_store import (
+        find_latest_model,
+        load_latest_agent_for_color,
+    )
+
+    best = _register_model(
+        tmp_path, "Agente_Rojo_ep10_Balanceado_20260101_000000.pth", 0.9)
+    latest = _register_model(
+        tmp_path, "Agente_Rojo_ep20_Balanceado_20260102_000000.pth", 0.1)
+
+    found = find_latest_model("red", tmp_path)
+    assert found["path"].name == latest.name
+
+    loaded, path = load_latest_agent_for_color("red", tmp_path)
+    assert loaded is not None
+    assert path.name == latest.name
+    assert path != best
+
+
 def test_registry_retains_best_and_latest_only(tmp_path):
     from models.model_store import find_best_model, load_index
 

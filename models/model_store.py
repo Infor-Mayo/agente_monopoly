@@ -393,6 +393,63 @@ def load_agent_for_color(color, model_dir=None, state_size=20,
     return None, None
 
 
+def find_latest_model(color, model_dir=None):
+    """Devuelve el checkpoint más reciente de un color (para reanudar)."""
+    directory = _model_dir(model_dir)
+    index = load_index(directory)
+    _name, agent_data = _find_agent(index, color)
+    if agent_data and agent_data.get("latest"):
+        path = directory / agent_data["latest"]
+        if path.is_file():
+            parsed = parse_model_filename(path)
+            if parsed:
+                entry = _entry_by_file(agent_data, path.name)
+                if entry:
+                    parsed["registered"] = True
+                    for key in ("win_rate", "avg_net_worth", "avg_reward"):
+                        if key in entry:
+                            parsed[key] = entry[key]
+                else:
+                    parsed["registered"] = False
+                return parsed
+
+    candidates = [m for m in list_models(directory) if m["color"] == color]
+    if not candidates:
+        return None
+    candidates.sort(
+        key=lambda m: (m.get("mtime", 0.0), m["timestamp"], m["episode"]),
+        reverse=True)
+    return candidates[0]
+
+
+def load_latest_agent_for_color(color, model_dir=None, state_size=20,
+                                action_size=10):
+    """Carga el checkpoint más reciente de un color para continuar entrenando.
+
+    A diferencia de :func:`load_agent_for_color`, no prioriza el mejor modelo
+    por win rate: usa el último guardado, que es el que refleja el progreso
+    real de la sesión interrumpida.
+    """
+    directory = _model_dir(model_dir)
+    latest = find_latest_model(color, directory)
+    if latest is not None:
+        agent = MonopolyAgent(state_size=state_size, action_size=action_size)
+        if agent.load_model(latest["path"]):
+            return agent, latest["path"]
+
+    candidates = [m for m in list_models(directory) if m["color"] == color]
+    candidates.sort(
+        key=lambda m: (m.get("mtime", 0.0), m["timestamp"], m["episode"]),
+        reverse=True)
+    for model in candidates:
+        if latest is not None and model["path"] == latest["path"]:
+            continue
+        agent = MonopolyAgent(state_size=state_size, action_size=action_size)
+        if agent.load_model(model["path"]):
+            return agent, model["path"]
+    return None, None
+
+
 def describe_models(model_dir=None):
     models = list_models(model_dir)
     if not models:

@@ -23,8 +23,15 @@ from models.model_store import (
     COLOR_TO_NAME,
     ensure_model_dir,
     load_agent_for_color,
+    load_latest_agent_for_color,
     model_filename,
+    parse_model_filename,
     register_model,
+)
+from game.training_checkpoint import (
+    latest_training_episode,
+    load_training_state,
+    save_training_state,
 )
 from game.training_env import (
     PERSONALITY_NAMES,
@@ -114,36 +121,104 @@ class VisualTrainingEnvironment:
         self.personalities = {}
         self.termination_mode = TERMINATION_TOTAL_MINUS_ONE
         self.max_turns = 2000
+        self.episode_offset = 0
+        self.save_every = 50
 
-    def create_agents(self, num_agents=4, load_existing=False):
+    def create_agents(self, num_agents=4, load_existing=False,
+                      load_latest=False):
         colors = list(COLOR_TO_NAME.keys())
         num_agents = max(2, min(int(num_agents), len(colors)))
         self.agents = {}
         for color in colors[:num_agents]:
             name = f"Agente_{COLOR_TO_NAME[color]}"
             agent = None
-            if load_existing:
-                agent, _path = load_agent_for_color(color)
+            path = None
+            if load_latest:
+                agent, path = load_latest_agent_for_color(color)
+            elif load_existing:
+                agent, path = load_agent_for_color(color)
             if agent is None:
                 agent = MonopolyAgent(state_size=20, action_size=10)
+            personality = self.personalities.get(name, self.personality)
+            if path is not None and name not in self.personalities:
+                parsed = parse_model_filename(path)
+                if parsed and parsed.get("personality"):
+                    personality = parsed["personality"]
+                    self.personalities[name] = personality
             self.agents[name] = {
                 "agent": agent,
                 "color": color,
                 "is_rl": True,
-                "personality": self.personalities.get(name, self.personality),
+                "personality": personality,
+                "model_path": str(path) if path is not None else None,
             }
         return self.agents
+
+    def _total_episodes(self):
+        return self.episode_offset + self.episode_count
+
+    def _load_state(self):
+        return load_training_state()
+
+    def _save_state(self, model_dir=None):
+        if not self.agents:
+            return None
+        total = self._total_episodes()
+        return save_training_state({
+            "episode": total,
+            "num_agents": len(self.agents),
+            "wins": dict(self.training_stats.get("wins", {})),
+            "agent_rewards": dict(
+                self.training_stats.get("agent_rewards", {})),
+            "total_rewards": float(
+                self.training_stats.get("total_rewards", 0.0)),
+            "reward_steps": int(
+                self.training_stats.get("reward_steps", 0)),
+            "personalities": {
+                name: info.get("personality") or self.personality
+                for name, info in self.agents.items()},
+            "termination_mode": self.termination_mode,
+            "save_every": self.save_every,
+        }, model_dir=model_dir)
+
+    def _restore_state(self, state):
+        wins = state.get("wins") or {}
+        rewards = state.get("agent_rewards") or {}
+        for name in self.agents:
+            self.training_stats["wins"][name] = int(wins.get(name, 0))
+            self.training_stats["agent_rewards"][name] = float(
+                rewards.get(name, 0.0))
+        self.training_stats["total_rewards"] = float(
+            state.get("total_rewards", 0.0))
+        self.training_stats["reward_steps"] = int(
+            state.get("reward_steps", 0))
+        self.training_stats["episodes_completed"] = self.episode_offset
 
     def run_training_session(self, episodes=100, num_agents=4,
                              personality="Balanceado", load_existing=False,
                              max_turns=2000, personalities=None,
-                             termination_mode=TERMINATION_TOTAL_MINUS_ONE):
+                             termination_mode=TERMINATION_TOTAL_MINUS_ONE,
+                             resume=True, save_every=25):
         self.max_episodes = int(episodes)
         self.max_turns = max_turns or None
         self.personality = personality
         self.personalities = dict(personalities or {})
         self.termination_mode = termination_mode
-        self.create_agents(num_agents, load_existing=load_existing)
+        self.save_every = max(0, int(save_every))
+
+        resume_models = bool(resume and not load_existing)
+        state = self._load_state() if resume_models else {}
+        if resume_models and not self.personalities:
+            # Al reanudar, conservamos las personalidades de la sesión previa.
+            self.personalities = dict(state.get("personalities") or {})
+
+        self.create_agents(num_agents, load_existing=load_existing,
+                           load_latest=resume_models)
+        self.episode_offset = 0
+        if resume_models:
+            stored = int(state.get("episode") or 0)
+            self.episode_offset = max(stored, latest_training_episode())
+
         self.training_stats = {
             "episodes_completed": 0,
             "wins": {name: 0 for name in self.agents},
@@ -157,11 +232,20 @@ class VisualTrainingEnvironment:
             "terminations": {},
         }
         self.episode_count = 0
+        if state and self.episode_offset:
+            self._restore_state(state)
+        if not resume_models:
+            # Una sesión nueva invalida el estado anterior para que una
+            # interrupción no reanude por error la partida vieja.
+            self._save_state()
         self.training_running = True
 
         total_label = "infinito" if self.max_episodes == 0 else str(self.max_episodes)
         turn_label = ("sin limite" if self.max_turns is None
                       else str(self.max_turns))
+        if self.episode_offset:
+            print(f"Reanudando desde el episodio {self.episode_offset} "
+                  f"(autoguardado cada {self.save_every or 'fin'} episodios).")
         print(f"Iniciando entrenamiento: {total_label} episodios, "
               f"{len(self.agents)} agentes, turnos/episodio {turn_label}")
         print("Personalidades: " + ", ".join(
@@ -181,10 +265,11 @@ class VisualTrainingEnvironment:
                     personality=self.personality,
                     max_turns=self.max_turns,
                     termination_mode=self.termination_mode,
-                    seed=self.episode_count,
+                    seed=self.episode_offset + self.episode_count,
                 )
                 self.episode_count += 1
-                self.training_stats["episodes_completed"] = self.episode_count
+                self.training_stats["episodes_completed"] = (
+                    self._total_episodes())
                 winner = result["winner"]
                 if winner in self.training_stats["wins"]:
                     self.training_stats["wins"][winner] += 1
@@ -192,6 +277,12 @@ class VisualTrainingEnvironment:
                 self.training_stats["reward_steps"] += len(result["rewards"])
                 self.training_stats["losses"].extend(result["losses"])
                 self._accumulate_metrics(result)
+
+                if self.save_every and self.episode_count % self.save_every == 0:
+                    total = self._total_episodes()
+                    print(f"\nAutoguardado en el episodio {total}...")
+                    self.save_trained_models(label=total)
+                    self._save_state()
 
                 if (self.episode_count <= 3
                         or self.episode_count % 10 == 0
@@ -205,6 +296,7 @@ class VisualTrainingEnvironment:
             self.training_running = False
             self.display_final_results()
             self.save_trained_models()
+            self._save_state()
 
     def _accumulate_metrics(self, result):
         stats = self.training_stats
@@ -228,9 +320,16 @@ class VisualTrainingEnvironment:
                 counts[action] = counts.get(action, 0) + count
 
     def display_training_progress(self):
-        completed = max(self.episode_count, 1)
-        print(f"Episodio {self.episode_count}"
-              + (f"/{self.max_episodes}" if self.max_episodes else ""))
+        total = self._total_episodes()
+        completed = max(total, 1)
+        if self.episode_offset:
+            print(f"Episodio {total} "
+                  f"(esta sesion: {self.episode_count}"
+                  + (f"/{self.max_episodes}" if self.max_episodes else "")
+                  + ")")
+        else:
+            print(f"Episodio {total}"
+                  + (f"/{self.max_episodes}" if self.max_episodes else ""))
         for name, wins in sorted(self.training_stats["wins"].items(),
                                  key=lambda item: -item[1]):
             print(f"  {name}: {wins} victorias "
@@ -256,7 +355,10 @@ class VisualTrainingEnvironment:
     def display_final_results(self):
         print("=" * 60)
         print("RESULTADOS FINALES")
-        print(f"Episodios completados: {self.episode_count}")
+        print(f"Episodios completados: {self._total_episodes()}")
+        if self.episode_offset:
+            print(f"  (esta sesion: {self.episode_count}, "
+                  f"reanudado desde {self.episode_offset})")
         avg_reward = (self.training_stats["total_rewards"]
                       / max(1, self.training_stats["reward_steps"]))
         print(f"Recompensa media por turno: {avg_reward:.2f}")
@@ -276,13 +378,14 @@ class VisualTrainingEnvironment:
             print("Cierres de episodio: " + ", ".join(
                 f"{labels.get(reason, reason)} {count}"
                 for reason, count in sorted(terminations.items())))
+        total_episodes = max(self._total_episodes(), 1)
         print("Clasificacion:")
         for i, (name, wins) in enumerate(
                 sorted(self.training_stats["wins"].items(),
                        key=lambda item: -item[1]), 1):
-            pct = wins / max(self.episode_count, 1) * 100
+            pct = wins / total_episodes * 100
             avg_agent = (self.training_stats["agent_rewards"].get(name, 0.0)
-                         / max(1, self.episode_count))
+                         / total_episodes)
             strategies = self.training_stats["strategies"].get(name, {})
             top_strategy = (max(strategies, key=strategies.get)
                             if strategies else "Sin datos")
@@ -290,13 +393,16 @@ class VisualTrainingEnvironment:
                   f"recompensa/ep {avg_agent:+.1f}, "
                   f"estrategia {top_strategy}")
 
-    def save_trained_models(self):
+    def save_trained_models(self, label=None):
         if not self.agents:
             print("No hay agentes que guardar.")
             return []
         save_dir = ensure_model_dir()
         timestamp = time.strftime("%Y%m%d_%H%M%S")
-        label = str(self.episode_count) if self.episode_count else "0"
+        total = self._total_episodes()
+        label = str(label if label is not None else total)
+        if not total:
+            label = "0"
         avg_reward = (self.training_stats["total_rewards"]
                       / max(1, self.training_stats["reward_steps"]))
         saved = []
@@ -308,10 +414,10 @@ class VisualTrainingEnvironment:
                 name, label, personality, timestamp)
             path = Path(save_dir) / filename
             win_rate = (self.training_stats["wins"].get(name, 0)
-                        / max(self.episode_count, 1))
+                        / max(total, 1))
             info["agent"].save_model(
                 path,
-                episodes=self.episode_count,
+                episodes=total,
                 personality=personality,
                 win_rate=win_rate,
                 avg_reward=avg_reward,
@@ -321,7 +427,7 @@ class VisualTrainingEnvironment:
                 {
                     "agent": name,
                     "color": info.get("color"),
-                    "episodes": self.episode_count,
+                    "episodes": total,
                     "personality": personality,
                     "win_rate": win_rate,
                     "avg_reward": avg_reward,
@@ -347,7 +453,13 @@ def main():
                              "comas (Balanceado,Agresivo,...) o pares "
                              "Agente_Rojo=Agresivo,Agente_Azul=Conservador.")
     parser.add_argument("--load-existing", action="store_true",
-                        help="Carga el mejor modelo compatible de cada color.")
+                        help="Carga el mejor modelo compatible de cada color "
+                             "y empieza una sesion nueva con esos pesos.")
+    parser.add_argument("--fresh", action="store_true",
+                        help="Ignora el progreso guardado y empieza de cero.")
+    parser.add_argument("--save-every", type=int, default=25,
+                        help="Guarda estado y modelos cada N episodios "
+                             "(0 = solo al terminar).")
     parser.add_argument("--max-turns", type=int, default=2000,
                         help="Turnos maximos por episodio (0 = sin limite).")
     parser.add_argument("--termination", choices=[
@@ -357,11 +469,13 @@ def main():
              "first_player (quiebre el primer jugador).")
     args = parser.parse_args()
 
-    try:
-        personalities = parse_personalities(
-            args.personalities, args.agents, args.personality)
-    except ValueError as exc:
-        parser.error(str(exc))
+    personalities = None
+    if args.personalities:
+        try:
+            personalities = parse_personalities(
+                args.personalities, args.agents, args.personality)
+        except ValueError as exc:
+            parser.error(str(exc))
 
     trainer = VisualTrainingEnvironment()
     trainer.run_training_session(
@@ -372,6 +486,8 @@ def main():
         max_turns=args.max_turns,
         personalities=personalities,
         termination_mode=args.termination,
+        resume=not args.fresh,
+        save_every=args.save_every,
     )
     return 0
 

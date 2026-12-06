@@ -137,6 +137,7 @@ mejoras_tablero.py
 # Modelos entrenados y artefactos de sesión
 agents/*.pth
 agents/index.json
+agents/training_state.json
 trained_models/
 .monipoliagent/
 *.spec

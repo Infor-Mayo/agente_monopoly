@@ -7,6 +7,11 @@ import os
 
 from .rewards import RewardControllers
 from .engine import Player
+from .training_checkpoint import (
+    latest_training_episode,
+    load_training_state,
+    save_training_state,
+)
 from .training_env import (
     PERSONALITY_NAMES,
     TERMINATION_FIRST_PLAYER,
@@ -19,7 +24,9 @@ from models.model_store import (
     COLOR_TO_NAME,
     ensure_model_dir,
     load_agent_for_color,
+    load_latest_agent_for_color,
     model_filename,
+    parse_model_filename,
     register_model,
 )
 
@@ -38,6 +45,8 @@ class TrainingVisualizer:
         self.training_running = False
         self.training_thread = None
         self.episode_count = 0
+        self.episode_offset = 0
+        self.save_every = 100
         self.max_episodes = 100
         self.training_speed = 50
         self.agents = {}
@@ -414,18 +423,71 @@ class TrainingVisualizer:
                 dynamic_resizing=False).pack(
                     side="left", padx=(0, 4), fill="x", expand=True)
 
-    def _create_agents(self, num_agents):
+    def _total_episodes(self):
+        return self.episode_offset + self.episode_count
+
+    def _load_state(self):
+        return load_training_state(self.model_dir)
+
+    def _save_state(self):
+        if not self.agents:
+            return None
+        return save_training_state({
+            'episode': self._total_episodes(),
+            'num_agents': len(self.agents),
+            'wins': dict(self.training_stats.get('wins', {})),
+            'agent_rewards': dict(
+                self.training_stats.get('agent_rewards', {})),
+            'personalities': {
+                name: info.get('personality') or self.personality
+                for name, info in self.agents.items()},
+            'termination_mode': self.termination_mode,
+            'save_every': self.save_every,
+        }, model_dir=self.model_dir)
+
+    def _restore_state(self, state):
+        wins = state.get('wins') or {}
+        rewards = state.get('agent_rewards') or {}
+        for name in self.agents:
+            self.training_stats['wins'][name] = int(wins.get(name, 0))
+            self.training_stats['agent_rewards'][name] = float(
+                rewards.get(name, 0.0))
+        self.training_stats['episodes_completed'] = self._total_episodes()
+
+    def _apply_saved_personalities(self, state):
+        """Mantiene la personalidad previa si el selector sigue por defecto."""
+        saved = state.get('personalities') or {}
+        for name, value in saved.items():
+            if name not in self.agents:
+                continue
+            if self.personalities.get(name, 'Balanceado') == 'Balanceado':
+                self.personalities[name] = value
+
+    def _create_agents(self, num_agents, load_latest=False):
         colors = list(COLOR_TO_NAME.keys())
         names = [COLOR_TO_NAME[c] for c in colors]
         self.agents = {}
         for i in range(min(num_agents, len(colors))):
             name = f"Agente_{names[i]}"
+            agent = None
+            path = None
+            if load_latest:
+                agent, path = load_latest_agent_for_color(
+                    colors[i], self.model_dir)
+            if agent is None:
+                agent = MonopolyAgent(state_size=20, action_size=10)
+            personality = self.personalities.get(name, self.personality)
+            if path is not None and name not in self.personalities:
+                parsed = parse_model_filename(path)
+                if parsed and parsed.get('personality'):
+                    personality = parsed['personality']
+                    self.personalities[name] = personality
             self.agents[name] = {
-                'agent': MonopolyAgent(state_size=20, action_size=10),
+                'agent': agent,
                 'color': colors[i],
                 'is_rl': True,
-                'personality': self.personalities.get(
-                    name, self.personality),
+                'personality': personality,
+                'model_path': str(path) if path is not None else None,
             }
 
     def start_training(self):
@@ -448,8 +510,18 @@ class TrainingVisualizer:
             (self.personalities[name] for name in requested_names
              if name in self.personalities), "Balanceado")
 
-        self._create_agents(num_agents)
+        state = self._load_state()
+        if state:
+            self._apply_saved_personalities(state)
+        self._create_agents(num_agents, load_latest=True)
+        self.episode_offset = 0
+        if state:
+            self.episode_offset = max(
+                int(state.get('episode') or 0),
+                latest_training_episode(self.model_dir))
         self._reset_stats()
+        if state and self.episode_offset:
+            self._restore_state(state)
         self._prepare_stats_text()
 
         self.start_btn.configure(state="disabled")
@@ -496,7 +568,12 @@ class TrainingVisualizer:
         self.stats_text.insert(
             "1.0", f"Agentes: {', '.join(self.agents.keys())}\n")
         total = "infinito" if self.max_episodes == 0 else str(self.max_episodes)
-        self.stats_text.insert("end", f"Iniciando {total} episodios...\n")
+        if self.episode_offset:
+            self.stats_text.insert(
+                "end", f"Reanudando desde el episodio {self.episode_offset}; "
+                       f"esta sesion: {total} episodios...\n")
+        else:
+            self.stats_text.insert("end", f"Iniciando {total} episodios...\n")
         self.stats_text.configure(state="disabled")
         self.log_text.configure(state="normal")
         self.log_text.delete("1.0", tk.END)
@@ -549,7 +626,6 @@ class TrainingVisualizer:
     # Bucle de entrenamiento
     # ------------------------------------------------------------------
     def _run(self):
-        self._reset_stats()
         try:
             infinite = self.max_episodes == 0
             while ((infinite or self.episode_count < self.max_episodes)
@@ -559,7 +635,8 @@ class TrainingVisualizer:
                 if result is None:
                     break
                 self.episode_count += 1
-                self.training_stats['episodes_completed'] = self.episode_count
+                self.training_stats['episodes_completed'] = (
+                    self._total_episodes())
                 if result['winner'] in self.training_stats['wins']:
                     self.training_stats['wins'][result['winner']] += 1
                 self.training_stats['rewards'].extend(result['rewards'])
@@ -568,8 +645,13 @@ class TrainingVisualizer:
                 self.action_log.extend(result['action_log'])
                 self._update_display()
 
-                if self.episode_count and self.episode_count % 100 == 0:
-                    self._save_models(episode=self.episode_count)
+                if (self.save_every
+                        and self.episode_count % self.save_every == 0):
+                    total = self._total_episodes()
+                    self._append_stats(
+                        f"\nAutoguardado en el episodio {total}...\n")
+                    self._save_models(episode=total)
+                    self._save_state()
 
                 if self.main_board_visualization:
                     self._reset_main_board_after_episode()
@@ -583,6 +665,7 @@ class TrainingVisualizer:
             self._append_stats(f"Error: {exc}\n")
         finally:
             self._save_models()
+            self._save_state()
             self._finish()
 
     def _accumulate_episode_metrics(self, result):
@@ -629,6 +712,7 @@ class TrainingVisualizer:
             pause_check=lambda: self.training_paused,
             turn_callback=turn_callback,
             termination_mode=self.termination_mode,
+            seed=self._total_episodes(),
         )
         return result
 
@@ -723,8 +807,13 @@ class TrainingVisualizer:
         stats = self.training_stats
         completed = stats.get('episodes_completed', 0)
         total = "∞" if self.max_episodes == 0 else str(self.max_episodes)
-        title = ("ENTRENAMIENTO COMPLETADO" if final
-                 else f"EPISODIO {completed}/{total}")
+        if final:
+            title = "ENTRENAMIENTO COMPLETADO"
+        elif self.episode_offset:
+            title = (f"EPISODIO {completed} "
+                     f"(esta sesion: {self.episode_count}/{total})")
+        else:
+            title = f"EPISODIO {completed}/{total}"
         lines = [title]
         if self.agents:
             lines.append("Personalidades: " + ", ".join(
@@ -879,6 +968,7 @@ class TrainingVisualizer:
 
     def _save_models(self, episode=None):
         save_dir = ensure_model_dir(self.model_dir)
+        total = self._total_episodes()
         ep_label = str(episode) if episode is not None else "final"
         timestamp = time.strftime("%Y%m%d_%H%M%S")
         rewards = self.training_stats.get('rewards', [])
@@ -893,10 +983,10 @@ class TrainingVisualizer:
                     model_filename(name, ep_label, personality, timestamp),
                 )
                 win_rate = (self.training_stats['wins'].get(name, 0)
-                            / max(self.episode_count, 1))
+                            / max(total, 1))
                 info['agent'].save_model(
                     fname,
-                    episodes=self.episode_count,
+                    episodes=total,
                     personality=personality,
                     win_rate=win_rate,
                     avg_reward=avg_reward,
@@ -906,7 +996,7 @@ class TrainingVisualizer:
                     {
                         'agent': name,
                         'color': info.get('color'),
-                        'episodes': self.episode_count,
+                        'episodes': total,
                         'personality': personality,
                         'win_rate': win_rate,
                         'avg_reward': avg_reward,
@@ -955,33 +1045,43 @@ class TrainingVisualizer:
 
         colors = list(COLOR_TO_NAME.keys())
         requested = min(int(num_agents), len(colors))
-        rebuild = (load_existing or not self.agents
-                   or len(self.agents) != requested)
-        if rebuild:
-            self.agents = {}
+        resume = not load_existing
+        state = self._load_state() if resume else {}
+        if state:
+            self._apply_saved_personalities(state)
+
+        self.agents = {}
+        for color in colors[:requested]:
+            agent = None
+            path = None
             if load_existing:
-                for color in colors[:requested]:
-                    agent, path = load_agent_for_color(color, self.model_dir)
-                    if agent is not None:
-                        self.agents[f"Agente_{COLOR_TO_NAME[color]}"] = {
-                            'agent': agent,
-                            'color': color,
-                            'is_rl': True,
-                            'model_path': str(path),
-                        }
-            for color in colors[:requested]:
-                name = f"Agente_{COLOR_TO_NAME[color]}"
-                if name not in self.agents:
-                    self.agents[name] = {
-                        'agent': MonopolyAgent(state_size=20, action_size=10),
-                        'color': color,
-                        'is_rl': True,
-                    }
+                agent, path = load_agent_for_color(color, self.model_dir)
+            elif resume:
+                agent, path = load_latest_agent_for_color(
+                    color, self.model_dir)
+            if agent is None:
+                agent = MonopolyAgent(state_size=20, action_size=10)
+            name = f"Agente_{COLOR_TO_NAME[color]}"
+            self.agents[name] = {
+                'agent': agent,
+                'color': color,
+                'is_rl': True,
+                'model_path': str(path) if path is not None else None,
+            }
+
+        self.episode_offset = 0
+        if resume:
+            self.episode_offset = max(
+                int(state.get('episode') or 0),
+                latest_training_episode(self.model_dir))
 
         for name, info in self.agents.items():
-            info['personality'] = self.personalities.get(name, personality)
+            info['personality'] = self.personalities.get(
+                name, info.get('personality') or personality)
 
         self._reset_stats()
+        if state and self.episode_offset:
+            self._restore_state(state)
         gui = self.parent_gui
         gui.game.reset()
         gui.game.game_started = True
