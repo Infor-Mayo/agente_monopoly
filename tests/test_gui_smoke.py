@@ -444,12 +444,92 @@ def test_training_config_dialog_returns_turn_limit(gui, monkeypatch):
     monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
     result = gui._ask_episodes_dialog(None)
 
+    from game.training_env import TERMINATION_TOTAL_MINUS_ONE
+
     assert result[0] == 100
     assert result[1] == 50
     assert result[2] == 4
     assert result[3] == "Balanceado"
     assert result[4] is False
     assert result[5] == 2000
+    assert result[6] == {
+        "Agente_Rojo": "Balanceado",
+        "Agente_Azul": "Balanceado",
+        "Agente_Verde": "Balanceado",
+        "Agente_Amarillo": "Balanceado",
+    }
+    assert result[7] == TERMINATION_TOTAL_MINUS_ONE
+
+
+def test_training_config_dialog_supports_per_agent_personalities(
+        gui, monkeypatch):
+    import customtkinter as ctk
+    from game.training_env import (
+        TERMINATION_FIRST_PLAYER,
+        TERMINATION_LABELS,
+    )
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def personality_menus(dialog):
+        return [
+            widget for widget in walk(dialog)
+            if isinstance(widget, ctk.CTkOptionMenu)
+            and "Especulador" in widget.cget("values")]
+
+    def fake_wait(dialog):
+        agents_menu = next(
+            widget for widget in walk(dialog)
+            if isinstance(widget, ctk.CTkOptionMenu)
+            and "10" in widget.cget("values"))
+        agents_menu.set("10")
+        gui.root.update_idletasks()
+        assert len(personality_menus(dialog)) == 10
+
+        menus = personality_menus(dialog)
+        menus[1].set("Agresivo")
+
+        termination_menu = next(
+            widget for widget in walk(dialog)
+            if isinstance(widget, ctk.CTkOptionMenu)
+            and TERMINATION_LABELS[TERMINATION_FIRST_PLAYER]
+            in widget.cget("values"))
+        termination_menu.set(
+            TERMINATION_LABELS[TERMINATION_FIRST_PLAYER])
+
+        button = next(
+            widget for widget in walk(dialog)
+            if isinstance(widget, ctk.CTkButton)
+            and widget.cget("text") == "INICIAR")
+        button.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    result = gui._ask_episodes_dialog(None)
+
+    assert result[2] == 10
+    assert len(result[6]) == 10
+    assert result[6]["Agente_Azul"] == "Agresivo"
+    assert result[6]["Agente_Rojo"] == "Balanceado"
+    assert result[7] == TERMINATION_FIRST_PLAYER
+
+
+def test_training_window_builds_personalities_for_ten_agents(gui):
+    from game.training_visualizer import TrainingVisualizer
+
+    trainer = TrainingVisualizer(gui)
+    trainer.create_training_window()
+    gui.root.update_idletasks()
+    assert len(trainer.personality_vars) == 4
+
+    trainer._build_personality_rows(10)
+    gui.root.update_idletasks()
+    assert len(trainer.personality_vars) == 10
+    assert "Agente_Magenta" in trainer.personality_vars
+
+    trainer.training_window.destroy()
 
 
 def test_setup_dialog_starts_two_player_game(gui, monkeypatch, tmp_path):

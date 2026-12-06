@@ -51,18 +51,53 @@ def main():
         return 0
 
     if option == "3":
+        from train_agents_visual import (
+            VisualTrainingEnvironment,
+            parse_personalities,
+        )
+        from game.training_env import (
+            TERMINATION_FIRST_PLAYER,
+            TERMINATION_TOTAL_MINUS_ONE,
+        )
+
         try:
             episodes = int(input("Número de episodios (0 = infinito) [200]: ")
                            or "200")
-            num_agents = int(input("Número de agentes (2-6) [4]: ") or "4")
+            num_agents = int(input("Número de agentes (2-10) [4]: ") or "4")
+            default_personality = input(
+                "Personalidad por defecto [Balanceado]: "
+            ).strip() or "Balanceado"
+            raw_personalities = input(
+                "Personalidades por agente separadas por coma "
+                "(vacío = usar la de por defecto): ").strip()
+            finish = input(
+                "Fin del episodio (1 = quede 1 jugador, "
+                "2 = primer jugador) [1]: ").strip()
         except (ValueError, KeyboardInterrupt, EOFError):
             print("Entrada no válida. Usando 200 episodios y 4 agentes.")
             episodes, num_agents = 200, 4
+            default_personality = "Balanceado"
+            raw_personalities = ""
+            finish = "1"
 
-        from train_agents_visual import VisualTrainingEnvironment
+        try:
+            personalities = parse_personalities(
+                raw_personalities, num_agents, default_personality)
+        except ValueError as exc:
+            print(f"Personalidades no válidas: {exc}")
+            print("Se usará la personalidad por defecto.")
+            personalities = None
+
+        termination_mode = (
+            TERMINATION_FIRST_PLAYER if finish == "2"
+            else TERMINATION_TOTAL_MINUS_ONE)
+
         trainer = VisualTrainingEnvironment()
         trainer.run_training_session(
-            episodes=max(0, episodes), num_agents=num_agents)
+            episodes=max(0, episodes), num_agents=num_agents,
+            personality=default_personality,
+            personalities=personalities,
+            termination_mode=termination_mode)
         return 0
 
     print("Opción no válida.")

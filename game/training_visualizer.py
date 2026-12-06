@@ -7,7 +7,13 @@ import os
 
 from .rewards import RewardControllers
 from .engine import Player
-from .training_env import run_training_episode
+from .training_env import (
+    PERSONALITY_NAMES,
+    TERMINATION_FIRST_PLAYER,
+    TERMINATION_LABELS,
+    TERMINATION_TOTAL_MINUS_ONE,
+    run_training_episode,
+)
 from models.monopoly_agent import MonopolyAgent
 from models.model_store import (
     COLOR_TO_NAME,
@@ -16,6 +22,13 @@ from models.model_store import (
     model_filename,
     register_model,
 )
+
+TERMINATION_MENU_VALUES = [
+    TERMINATION_LABELS[TERMINATION_TOTAL_MINUS_ONE],
+    TERMINATION_LABELS[TERMINATION_FIRST_PLAYER],
+]
+TERMINATION_LABEL_TO_MODE = {
+    label: mode for mode, label in TERMINATION_LABELS.items()}
 
 
 class TrainingVisualizer:
@@ -50,6 +63,9 @@ class TrainingVisualizer:
         self.training_paused = False
         self._turn_counter = 0
         self.personality = "Balanceado"
+        self.personalities = {}
+        self.personality_vars = {}
+        self.termination_mode = TERMINATION_TOTAL_MINUS_ONE
         self.controllers = RewardControllers()
 
         self._ui_queue = queue.Queue()
@@ -144,17 +160,48 @@ class TrainingVisualizer:
         s.configure(command=lambda v: self.speed_label.configure(text=f"{int(v)}ms"))
 
         row3 = ctk.CTkFrame(config_frame, fg_color=BG_MID, corner_radius=6)
-        row3.pack(pady=(3, 8), padx=10, fill="x")
+        row3.pack(pady=3, padx=10, fill="x")
         ctk.CTkLabel(row3, text="Agentes RL:",
                      font=ctk.CTkFont(size=12, weight="bold"),
                      text_color=TEXT_WHITE, width=120,
                      anchor="w").pack(side="left", padx=(8, 4))
         self.num_agents_var = tk.IntVar(value=4)
-        ctk.CTkOptionMenu(row3, values=["2", "3", "4", "5", "6"],
-                          variable=self.num_agents_var,
-                          fg_color=BTN_GREEN, button_color=BTN_GREEN_HOVER,
-                          font=ctk.CTkFont(size=12),
-                          width=60).pack(side="left", padx=4)
+        ctk.CTkOptionMenu(
+            row3, values=[str(n) for n in range(2, 11)],
+            variable=self.num_agents_var, command=self._on_num_agents_change,
+            fg_color=BTN_GREEN, button_color=BTN_GREEN_HOVER,
+            font=ctk.CTkFont(size=12),
+            width=60).pack(side="left", padx=4)
+
+        row_term = ctk.CTkFrame(config_frame, fg_color=BG_MID,
+                                corner_radius=6)
+        row_term.pack(pady=3, padx=10, fill="x")
+        ctk.CTkLabel(row_term, text="Fin del episodio:",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=TEXT_WHITE, width=120,
+                     anchor="w").pack(side="left", padx=(8, 4))
+        self.termination_var = tk.StringVar(
+            value=TERMINATION_LABELS[TERMINATION_TOTAL_MINUS_ONE])
+        ctk.CTkOptionMenu(
+            row_term, values=TERMINATION_MENU_VALUES,
+            variable=self.termination_var,
+            fg_color=BTN_GREEN, button_color=BTN_GREEN_HOVER,
+            font=ctk.CTkFont(size=11),
+            width=240).pack(side="left", padx=4, fill="x", expand=True)
+
+        personality_frame = ctk.CTkFrame(
+            config_frame, fg_color=BG_MID, corner_radius=6)
+        personality_frame.pack(pady=(3, 8), padx=10, fill="x")
+        ctk.CTkLabel(
+            personality_frame, text="PERSONALIDAD POR AGENTE",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=TEXT_GOLD).pack(pady=(4, 2))
+        self.personalities_frame = ctk.CTkFrame(
+            personality_frame, fg_color=BG_MID)
+        self.personalities_frame.pack(fill="x", padx=4, pady=(0, 4))
+        self.personalities_frame.grid_columnconfigure(0, weight=1)
+        self.personalities_frame.grid_columnconfigure(1, weight=1)
+        self._build_personality_rows(4)
 
         ctrl_frame = ctk.CTkFrame(main_frame, fg_color=BG_LIGHT,
                                   corner_radius=8)
@@ -330,15 +377,55 @@ class TrainingVisualizer:
     # ------------------------------------------------------------------
     # Control del entrenamiento
     # ------------------------------------------------------------------
+    def _on_num_agents_change(self, value):
+        self._build_personality_rows(int(value))
+
+    def _build_personality_rows(self, num_agents):
+        """Reconstruye los selectores de personalidad de cada agente."""
+        from .ui_theme import (BG_DARKER, BTN_GREEN, BTN_GREEN_HOVER,
+                               TEXT_WHITE)
+
+        frame = getattr(self, "personalities_frame", None)
+        if frame is None:
+            return
+        for child in frame.winfo_children():
+            child.destroy()
+
+        colors = list(COLOR_TO_NAME.keys())
+        count = max(2, min(int(num_agents), len(colors)))
+        for index, color in enumerate(colors[:count]):
+            name = f"Agente_{COLOR_TO_NAME[color]}"
+            var = self.personality_vars.get(name)
+            if var is None:
+                var = tk.StringVar(value="Balanceado")
+                self.personality_vars[name] = var
+            cell = ctk.CTkFrame(frame, fg_color=BG_DARKER, corner_radius=4)
+            cell.grid(row=index // 2, column=index % 2,
+                      sticky="ew", padx=2, pady=1)
+            ctk.CTkLabel(
+                cell, text=COLOR_TO_NAME[color],
+                font=ctk.CTkFont(size=10, weight="bold"),
+                text_color=TEXT_WHITE, width=58, anchor="w").pack(
+                    side="left", padx=(6, 2))
+            ctk.CTkOptionMenu(
+                cell, values=list(PERSONALITY_NAMES), variable=var,
+                fg_color=BTN_GREEN, button_color=BTN_GREEN_HOVER,
+                font=ctk.CTkFont(size=10), width=110,
+                dynamic_resizing=False).pack(
+                    side="left", padx=(0, 4), fill="x", expand=True)
+
     def _create_agents(self, num_agents):
         colors = list(COLOR_TO_NAME.keys())
         names = [COLOR_TO_NAME[c] for c in colors]
         self.agents = {}
         for i in range(min(num_agents, len(colors))):
-            self.agents[f"Agente_{names[i]}"] = {
+            name = f"Agente_{names[i]}"
+            self.agents[name] = {
                 'agent': MonopolyAgent(state_size=20, action_size=10),
                 'color': colors[i],
                 'is_rl': True,
+                'personality': self.personalities.get(
+                    name, self.personality),
             }
 
     def start_training(self):
@@ -349,6 +436,17 @@ class TrainingVisualizer:
         self.max_turns = self.max_turns_var.get() or None
         self.training_speed = self.speed_var.get()
         num_agents = self.num_agents_var.get()
+        self.personalities = {
+            name: var.get() for name, var in self.personality_vars.items()}
+        self.termination_mode = TERMINATION_LABEL_TO_MODE.get(
+            self.termination_var.get(), TERMINATION_TOTAL_MINUS_ONE)
+        colors = list(COLOR_TO_NAME.keys())
+        requested_names = [
+            f"Agente_{COLOR_TO_NAME[color]}"
+            for color in colors[:int(num_agents)]]
+        self.personality = next(
+            (self.personalities[name] for name in requested_names
+             if name in self.personalities), "Balanceado")
 
         self._create_agents(num_agents)
         self._reset_stats()
@@ -530,6 +628,7 @@ class TrainingVisualizer:
                                 or self._stop_event.is_set()),
             pause_check=lambda: self.training_paused,
             turn_callback=turn_callback,
+            termination_mode=self.termination_mode,
         )
         return result
 
@@ -626,7 +725,13 @@ class TrainingVisualizer:
         total = "∞" if self.max_episodes == 0 else str(self.max_episodes)
         title = ("ENTRENAMIENTO COMPLETADO" if final
                  else f"EPISODIO {completed}/{total}")
-        lines = [title, "", "VICTORIAS"]
+        lines = [title]
+        if self.agents:
+            lines.append("Personalidades: " + ", ".join(
+                f"{name.replace('Agente_', '')}="
+                f"{info.get('personality', self.personality)}"
+                for name, info in self.agents.items()))
+        lines.extend(["", "VICTORIAS"])
         sorted_wins = sorted(stats.get('wins', {}).items(),
                              key=lambda item: -item[1])
         for name, wins in sorted_wins:
@@ -672,6 +777,7 @@ class TrainingVisualizer:
         if terminations:
             labels = {
                 'victoria': 'victoria',
+                'bancarrota_primer_jugador': 'bancarrota del primer jugador',
                 'limite_turnos': 'límite de turnos',
                 'detenido': 'detenido',
                 'fin': 'fin',
@@ -689,6 +795,8 @@ class TrainingVisualizer:
             lines.append(f"Límite de turnos por episodio: {self.max_turns}")
         else:
             lines.append("Turnos por episodio: sin límite")
+        lines.append("Fin del episodio: " + TERMINATION_LABELS.get(
+            self.termination_mode, self.termination_mode))
         return "\n".join(lines) + "\n"
 
     def _update_display(self):
@@ -779,16 +887,17 @@ class TrainingVisualizer:
             if not info.get('is_rl'):
                 continue
             try:
+                personality = info.get('personality') or self.personality
                 fname = os.path.join(
                     save_dir,
-                    model_filename(name, ep_label, self.personality, timestamp),
+                    model_filename(name, ep_label, personality, timestamp),
                 )
                 win_rate = (self.training_stats['wins'].get(name, 0)
                             / max(self.episode_count, 1))
                 info['agent'].save_model(
                     fname,
                     episodes=self.episode_count,
-                    personality=self.personality,
+                    personality=personality,
                     win_rate=win_rate,
                     avg_reward=avg_reward,
                 )
@@ -798,7 +907,7 @@ class TrainingVisualizer:
                         'agent': name,
                         'color': info.get('color'),
                         'episodes': self.episode_count,
-                        'personality': self.personality,
+                        'personality': personality,
                         'win_rate': win_rate,
                         'avg_reward': avg_reward,
                     },
@@ -830,11 +939,15 @@ class TrainingVisualizer:
 
     def start_training_on_main_board(self, episodes=1, num_agents=4,
                                      personality="Balanceado",
-                                     load_existing=False, max_turns=2000):
+                                     load_existing=False, max_turns=2000,
+                                     personalities=None,
+                                     termination_mode=TERMINATION_TOTAL_MINUS_ONE):
         if self.training_running or (self.training_thread is not None
                                      and self.training_thread.is_alive()):
             return False
         self.personality = personality
+        self.personalities = dict(personalities or {})
+        self.termination_mode = termination_mode
         self.max_episodes = episodes
         self.max_turns = max_turns or None
         self.training_paused = False
@@ -864,6 +977,9 @@ class TrainingVisualizer:
                         'color': color,
                         'is_rl': True,
                     }
+
+        for name, info in self.agents.items():
+            info['personality'] = self.personalities.get(name, personality)
 
         self._reset_stats()
         gui = self.parent_gui

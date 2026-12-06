@@ -99,6 +99,18 @@ Elige **Entrenamiento Visual** para ver la partida en el tablero principal, o
 venv\Scripts\python.exe train_agents_visual.py --episodes 500 --agents 4
 venv\Scripts\python.exe train_agents_visual.py --episodes 0 --agents 4 --max-turns 0
 venv\Scripts\python.exe train_agents_visual.py --episodes 0 --agents 4 --load-existing
+
+rem Una personalidad distinta por agente (en orden Rojo, Azul, Verde, Amarillo)
+venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
+  --personalities "Constructor,Monopolista,Conservador,Agresivo"
+
+rem Tambien se pueden indicar por nombre
+venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
+  --personalities "Agente_Rojo=Especulador,Agente_Azul=Constructor"
+
+rem Terminar cuando quiebre el primer jugador (en vez de esperar al total - 1)
+venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
+  --termination first_player
 ```
 
 - `--episodes 0` entrena hasta pulsar `Ctrl+C`.
@@ -106,12 +118,21 @@ venv\Scripts\python.exe train_agents_visual.py --episodes 0 --agents 4 --load-ex
   defecto es `2000` (el límite anterior era `500`); `0` lo elimina por
   completo. Sin límite, un episodio puede alargarse si los agentes no
   quiebran, pero puedes detenerlo en cualquier momento.
+- `--personality` fija la personalidad por defecto; `--personalities` permite
+  asignar una distinta a cada agente, ya sea por orden o con
+  `Agente_Nombre=Personalidad`. Las opciones son `Balanceado`, `Agresivo`,
+  `Conservador`, `Constructor`, `Oportunista`, `Monopolista` y `Especulador`.
+- `--termination` decide cuándo acaba el episodio:
+  - `total_minus_one` (por defecto): hasta que todos menos uno quiebren.
+  - `first_player`: hasta que quiebre el primer jugador de la partida.
 - `--load-existing` continúa desde el mejor modelo compatible de cada color.
-- Cada sesión guarda checkpoints en `agents/`.
+- Cada sesión guarda checkpoints en `agents/`, con la personalidad de cada
+  agente en el nombre y en el índice.
 - El progreso muestra recompensa media por agente, patrimonio, acciones
   realizadas, estrategia detectada (constructor, monopolista, agresivo,
   conservador, especulador, oportunista o balanceado) y el motivo de cierre
-  de cada episodio (victoria, límite de turnos o detenido).
+  de cada episodio (victoria, bancarrota del primer jugador, límite de turnos
+  o detenido).
 
 También puedes usar `entrenar_agentes.py` para un menú interactivo.
 

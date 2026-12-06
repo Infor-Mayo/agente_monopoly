@@ -3077,14 +3077,16 @@ class MonopolyGUI:
         try:
             trainer = TrainingVisualizer(self)
             (episodes, speed, num_agents, personality, load_existing,
-             max_turns) = self._ask_episodes_dialog(trainer)
+             max_turns, personalities,
+             termination_mode) = self._ask_episodes_dialog(trainer)
             if episodes is not None:
                 self.training_visualization_enabled = True
                 trainer.main_board_visualization = True
                 trainer.training_speed = speed
                 started = trainer.start_training_on_main_board(
                     episodes, num_agents, personality, load_existing,
-                    max_turns=max_turns)
+                    max_turns=max_turns, personalities=personalities,
+                    termination_mode=termination_mode)
                 if started:
                     trainer.create_stats_window()
                     self._add_training_pause_button(trainer)
@@ -3108,7 +3110,7 @@ class MonopolyGUI:
 
         dialog = ctk.CTkToplevel(self.root)
         dialog.title("Configurar Entrenamiento")
-        dialog.geometry("450x520")
+        dialog.geometry("500x700")
         dialog.configure(fg_color=BG_DARK)
         dialog.transient(self.root)
         dialog.grab_set()
@@ -3249,46 +3251,94 @@ class MonopolyGUI:
         ctk.CTkLabel(agent_row, text="Agentes RL:",
                      font=ctk.CTkFont(size=12, weight="bold"),
                      text_color=TEXT, width=120, anchor="w").pack(side="left", padx=(8, 4))
-        ctk.CTkOptionMenu(agent_row, values=["2", "3", "4", "5", "6",
-                                              "7", "8", "9", "10"],
-                          variable=agents_var,
-                          fg_color=ACCENT, button_color=ACCENT_HOVER,
-                          font=ctk.CTkFont(size=12), width=60).pack(side="left", padx=4)
+        from models.model_store import COLOR_TO_NAME
+        from .training_env import (
+            PERSONALITY_NAMES,
+            TERMINATION_FIRST_PLAYER,
+            TERMINATION_LABELS,
+            TERMINATION_TOTAL_MINUS_ONE,
+        )
+
+        agents_menu = ctk.CTkOptionMenu(
+            agent_row, values=["2", "3", "4", "5", "6",
+                               "7", "8", "9", "10"],
+            variable=agents_var,
+            fg_color=ACCENT, button_color=ACCENT_HOVER,
+            font=ctk.CTkFont(size=12), width=60)
+        agents_menu.pack(side="left", padx=4)
 
         ctk.CTkFrame(scroll_frame, height=2, fg_color=BG_DARK).pack(pady=5, padx=20, fill="x")
 
-        personality_var = tk.StringVar(value="Balanceado")
-
-        ctk.CTkLabel(scroll_frame, text="PERSONALIDAD DE ENTRENAMIENTO",
+        ctk.CTkLabel(scroll_frame, text="PERSONALIDAD POR AGENTE",
                      font=ctk.CTkFont(size=12, weight="bold"),
                      text_color=GOLD
         ).pack(pady=(8, 2))
 
-        ctk.CTkOptionMenu(scroll_frame,
-                          values=["Balanceado", "Agresivo", "Conservador", "Constructor",
-                                  "Oportunista", "Monopolista", "Especulador"],
-                          variable=personality_var,
-                          fg_color=ACCENT, button_color=ACCENT_HOVER,
-                          font=ctk.CTkFont(size=12)).pack(pady=(2, 4), padx=20, fill="x")
+        personality_frame = ctk.CTkFrame(
+            scroll_frame, fg_color=BG_MID, corner_radius=6)
+        personality_frame.pack(pady=(2, 10), padx=20, fill="x")
+        personality_vars = {}
 
-        personality_desc = ctk.CTkLabel(scroll_frame, text="",
-                                        font=ctk.CTkFont(size=10),
-                                        text_color=TEXT_DIM, wraplength=350)
-        personality_desc.pack(pady=(0, 10))
+        def render_personality_rows(num_agents):
+            for child in personality_frame.winfo_children():
+                child.destroy()
+            colors = list(COLOR_TO_NAME.keys())[:int(num_agents)]
+            for index, color in enumerate(colors, 1):
+                name = f"Agente_{COLOR_TO_NAME[color]}"
+                var = personality_vars.get(name)
+                if var is None:
+                    var = tk.StringVar(value="Balanceado")
+                    personality_vars[name] = var
+                row = ctk.CTkFrame(personality_frame, fg_color=BG_MID)
+                row.pack(fill="x", padx=4, pady=1)
+                ctk.CTkLabel(
+                    row, text=f"{index}. {COLOR_TO_NAME[color]}",
+                    font=ctk.CTkFont(size=11, weight="bold"),
+                    text_color=TEXT, width=110, anchor="w").pack(
+                        side="left", padx=(6, 4))
+                ctk.CTkOptionMenu(
+                    row, values=list(PERSONALITY_NAMES), variable=var,
+                    fg_color=ACCENT, button_color=ACCENT_HOVER,
+                    font=ctk.CTkFont(size=11), width=150,
+                    dynamic_resizing=False).pack(
+                        side="right", padx=(4, 6), pady=2)
 
-        def update_personality_desc(*_):
-            descs = {
-                "Balanceado": "Recompensa el cambio de net worth de cada turno",
-                "Agresivo": "Premia comprar, construir y cobrar renta; penaliza efectivo ocioso",
-                "Conservador": "Premia acumular efectivo; penaliza deuda e hipotecas",
-                "Constructor": "Premia construir casas/hoteles y monopolios; ignora efectivo",
-                "Oportunista": "Premia pasar por salida y evitar carcel; penaliza ir a carcel",
-                "Monopolista": "Premia monopolios completos; penaliza propiedades fragmentadas",
-                "Especulador": "Premia hipotecar/deshipotecar; alto riesgo financiero"
-            }
-            personality_desc.configure(text=descs.get(personality_var.get(), ""))
-        personality_var.trace_add("write", update_personality_desc)
-        update_personality_desc()
+        def on_agents_change(*_):
+            render_personality_rows(agents_var.get())
+
+        agents_var.trace_add("write", on_agents_change)
+        render_personality_rows(agents_var.get())
+
+        ctk.CTkLabel(
+            scroll_frame,
+            text="Cada agente puede entrenar con una personalidad distinta.",
+            font=ctk.CTkFont(size=9), text_color=TEXT_DIM,
+            wraplength=350).pack(pady=(0, 10))
+
+        ctk.CTkFrame(scroll_frame, height=2, fg_color=BG_DARK).pack(pady=5, padx=20, fill="x")
+
+        ctk.CTkLabel(scroll_frame, text="FIN DEL EPISODIO",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=GOLD
+        ).pack(pady=(8, 2))
+
+        termination_labels = [
+            TERMINATION_LABELS[TERMINATION_TOTAL_MINUS_ONE],
+            TERMINATION_LABELS[TERMINATION_FIRST_PLAYER],
+        ]
+        termination_var = tk.StringVar(value=termination_labels[0])
+        ctk.CTkOptionMenu(
+            scroll_frame, values=termination_labels,
+            variable=termination_var,
+            fg_color=ACCENT, button_color=ACCENT_HOVER,
+            font=ctk.CTkFont(size=11)).pack(
+                pady=(2, 4), padx=20, fill="x")
+        ctk.CTkLabel(
+            scroll_frame,
+            text="Total - 1: entrena hasta que quede un jugador activo.\n"
+                 "Primer jugador: termina cuando quiebra el jugador 1.",
+            font=ctk.CTkFont(size=9), text_color=TEXT_DIM,
+            justify="left", wraplength=350).pack(pady=(0, 10))
 
         ctk.CTkFrame(scroll_frame, height=2, fg_color=BG_DARK).pack(pady=5, padx=20, fill="x")
 
@@ -3311,15 +3361,30 @@ class MonopolyGUI:
                      font=ctk.CTkFont(size=9),
                      text_color=TEXT_DIM).pack(pady=(0, 8))
 
-        result = [None, None, None, None, None, None]
+        result = [None] * 8
 
         def on_ok():
+            selected_names = [
+                f"Agente_{COLOR_TO_NAME[color]}"
+                for color in list(COLOR_TO_NAME.keys())[:agents_var.get()]]
+            personalities = {
+                name: personality_vars[name].get()
+                for name in selected_names if name in personality_vars}
+            termination_by_label = {
+                TERMINATION_LABELS[TERMINATION_TOTAL_MINUS_ONE]:
+                    TERMINATION_TOTAL_MINUS_ONE,
+                TERMINATION_LABELS[TERMINATION_FIRST_PLAYER]:
+                    TERMINATION_FIRST_PLAYER,
+            }
             result[0] = episodes_var.get()
             result[1] = speed_var.get()
             result[2] = agents_var.get()
-            result[3] = personality_var.get()
+            result[3] = personalities.get(selected_names[0], "Balanceado")
             result[4] = load_existing_var.get()
             result[5] = turns_var.get()
+            result[6] = personalities
+            result[7] = termination_by_label.get(
+                termination_var.get(), TERMINATION_TOTAL_MINUS_ONE)
             dialog.destroy()
 
         def on_cancel():
@@ -3346,7 +3411,7 @@ class MonopolyGUI:
 
         dialog.wait_window()
         return (result[0], result[1], result[2], result[3], result[4],
-                result[5])
+                result[5], result[6], result[7])
 
     def _add_training_pause_button(self, trainer):
         self._trainer = trainer

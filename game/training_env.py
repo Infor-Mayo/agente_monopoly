@@ -21,7 +21,39 @@ from .actions import (
 )
 from .data import BOARD_PROPERTIES
 from .engine import MonopolyGame, Player, PropertyType
-from .rewards import RewardControllers, calculate_reward
+from .rewards import PERSONALITIES, RewardControllers, calculate_reward
+
+TERMINATION_TOTAL_MINUS_ONE = "total_minus_one"
+TERMINATION_FIRST_PLAYER = "first_player"
+TERMINATION_MODES = (
+    TERMINATION_TOTAL_MINUS_ONE,
+    TERMINATION_FIRST_PLAYER,
+)
+TERMINATION_LABELS = {
+    TERMINATION_TOTAL_MINUS_ONE: "Hasta que quede 1 jugador (total - 1)",
+    TERMINATION_FIRST_PLAYER: "Hasta que quiebre el primer jugador",
+}
+PERSONALITY_NAMES = tuple(PERSONALITIES.keys())
+
+
+def _agent_personality(agents, name, default="Balanceado"):
+    """Personalidad configurada para un agente concreto."""
+    info = agents.get(name) or {}
+    return info.get("personality") or default
+
+
+def _normalize_termination(termination_mode):
+    """Devuelve un modo de finalización válido."""
+    if termination_mode in TERMINATION_MODES:
+        return termination_mode
+    return TERMINATION_TOTAL_MINUS_ONE
+
+
+def _episode_finished(game, termination_mode=TERMINATION_TOTAL_MINUS_ONE):
+    """Indica si el episodio alcanzó la condición de bancarrota elegida."""
+    if termination_mode == TERMINATION_FIRST_PLAYER:
+        return bool(game.players and game.players[0].bankrupt)
+    return len([p for p in game.players if not p.bankrupt]) <= 1
 
 
 def _notify(callback, game, dice1, dice2, message):
@@ -203,14 +235,21 @@ def _winner(game):
 
 def run_training_episode(agents, personality="Balanceado", max_turns=None,
                          stop_check=None, pause_check=None,
-                         turn_callback=None, seed=None):
+                         turn_callback=None, seed=None,
+                         termination_mode=TERMINATION_TOTAL_MINUS_ONE):
     """Ejecuta un episodio completo y devuelve estadísticas.
 
     ``agents`` es un dict ``name -> {'agent': MonopolyAgent, 'color': str,
-    'is_rl': bool}``. ``max_turns=None`` (o ``0``) significa sin límite: el
-    episodio termina cuando queda un solo jugador activo o cuando
-    ``stop_check`` lo solicita.
+    'is_rl': bool, 'personality': str}``. Cada agente puede usar una
+    personalidad distinta; ``personality`` actúa como valor por defecto.
+    ``max_turns=None`` (o ``0``) significa sin límite.
+
+    ``termination_mode`` decide cuándo termina el episodio:
+
+    - ``total_minus_one``: cuando todos menos uno han quebrado.
+    - ``first_player``: cuando quiebra el primer jugador de la partida.
     """
+    termination_mode = _normalize_termination(termination_mode)
     if seed is not None:
         random.seed(seed)
 
@@ -235,12 +274,17 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
     for name in agents:
         controllers.init_agent(name)
 
+    personalities = {
+        player.name: _agent_personality(agents, player.name, personality)
+        for player in game.players
+    }
+
     # La recompensa base es el net worth total. Para el bucle RL usamos su
     # incremento respecto al turno anterior: es una señal densa y evita que
     # la normalización por lote amplifique diferencias minúsculas.
     previous_rewards = {
         player.name: calculate_reward(
-            game, player, controllers, personality)
+            game, player, controllers, personalities[player.name])
         for player in game.players
     }
 
@@ -256,8 +300,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
 
     unlimited = max_turns is None or max_turns <= 0
     while (unlimited or turn_count < max_turns) and not should_stop():
-        active = [p for p in game.players if not p.bankrupt]
-        if len(active) <= 1:
+        if _episode_finished(game, termination_mode):
             break
 
         while pause_check is not None and pause_check() and not should_stop():
@@ -341,7 +384,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                         f"T{turn_count} {player.name}: {description}")
 
                 raw_reward = calculate_reward(
-                    game, player, controllers, personality)
+                    game, player, controllers, personalities[player.name])
                 reward = raw_reward - previous_rewards.get(player.name, 0.0)
                 previous_rewards[player.name] = raw_reward
                 rewards.append(reward)
@@ -364,7 +407,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 break
             # Dobles: el mismo jugador vuelve a tirar.
 
-        if len([p for p in game.players if not p.bankrupt]) <= 1:
+        if _episode_finished(game, termination_mode):
             break
 
         game.current_player_index = (
@@ -379,9 +422,10 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
             if agent.loss_history:
                 losses.append(agent.loss_history[-1])
 
-    active_at_end = [p for p in game.players if not p.bankrupt]
-    if len(active_at_end) <= 1:
-        termination_reason = "victoria"
+    if _episode_finished(game, termination_mode):
+        termination_reason = (
+            "bancarrota_primer_jugador"
+            if termination_mode == TERMINATION_FIRST_PLAYER else "victoria")
     elif not unlimited and turn_count >= max_turns:
         termination_reason = "limite_turnos"
     elif stop_check is not None:
@@ -408,6 +452,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
         "winner": winner.name if winner else "Empate",
         "turns": turn_count,
         "termination_reason": termination_reason,
+        "termination_mode": termination_mode,
+        "personalities": personalities,
         "rewards": rewards,
         "losses": losses,
         "action_log": action_log,

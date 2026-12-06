@@ -26,7 +26,68 @@ from models.model_store import (
     model_filename,
     register_model,
 )
-from game.training_env import run_training_episode
+from game.training_env import (
+    PERSONALITY_NAMES,
+    TERMINATION_FIRST_PLAYER,
+    TERMINATION_LABELS,
+    TERMINATION_TOTAL_MINUS_ONE,
+    run_training_episode,
+)
+
+
+def parse_personalities(raw, num_agents, default="Balanceado"):
+    """Convierte ``--personalities`` en un mapa nombre -> personalidad.
+
+    Acepta una lista posicional separada por comas
+    (``Balanceado,Agresivo``) o pares ``Agente_Rojo=Agresivo``.
+    """
+    colors = list(COLOR_TO_NAME.keys())[
+        :max(2, min(int(num_agents), len(COLOR_TO_NAME)))]
+    names = [f"Agente_{COLOR_TO_NAME[color]}" for color in colors]
+    personalities = {name: default for name in names}
+    if not raw:
+        return personalities
+
+    entries = [entry.strip() for entry in raw.split(",") if entry.strip()]
+    positional = []
+    named_targets = set()
+    for entry in entries:
+        if "=" not in entry:
+            positional.append(entry)
+            continue
+        key, value = (part.strip() for part in entry.split("=", 1))
+        target = None
+        for name, color in zip(names, colors):
+            aliases = {
+                name.lower(),
+                f"agente_{COLOR_TO_NAME[color].lower()}",
+                color.lower(),
+                COLOR_TO_NAME[color].lower(),
+            }
+            if key.lower() in aliases:
+                target = name
+                break
+        if target is None:
+            raise ValueError(f"Agente desconocido: {key}")
+        personalities[target] = value
+        named_targets.add(target)
+
+    # Las posicionales completan los agentes que no fueron nombrados.
+    available = [name for name in names if name not in named_targets]
+    if len(positional) > len(available):
+        raise ValueError(
+            f"Se indicaron {len(positional)} personalidades para "
+            f"{len(available)} agentes sin asignar.")
+    for name, value in zip(available, positional):
+        personalities[name] = value
+
+    invalid = sorted({value for value in personalities.values()
+                      if value not in PERSONALITY_NAMES})
+    if invalid:
+        raise ValueError(
+            f"Personalidad no valida: {', '.join(invalid)}. "
+            f"Opciones: {', '.join(PERSONALITY_NAMES)}")
+    return personalities
 
 
 class VisualTrainingEnvironment:
@@ -50,6 +111,8 @@ class VisualTrainingEnvironment:
         }
         self.agents = {}
         self.personality = "Balanceado"
+        self.personalities = {}
+        self.termination_mode = TERMINATION_TOTAL_MINUS_ONE
         self.max_turns = 2000
 
     def create_agents(self, num_agents=4, load_existing=False):
@@ -67,15 +130,19 @@ class VisualTrainingEnvironment:
                 "agent": agent,
                 "color": color,
                 "is_rl": True,
+                "personality": self.personalities.get(name, self.personality),
             }
         return self.agents
 
     def run_training_session(self, episodes=100, num_agents=4,
                              personality="Balanceado", load_existing=False,
-                             max_turns=2000):
+                             max_turns=2000, personalities=None,
+                             termination_mode=TERMINATION_TOTAL_MINUS_ONE):
         self.max_episodes = int(episodes)
         self.max_turns = max_turns or None
         self.personality = personality
+        self.personalities = dict(personalities or {})
+        self.termination_mode = termination_mode
         self.create_agents(num_agents, load_existing=load_existing)
         self.training_stats = {
             "episodes_completed": 0,
@@ -96,8 +163,13 @@ class VisualTrainingEnvironment:
         turn_label = ("sin limite" if self.max_turns is None
                       else str(self.max_turns))
         print(f"Iniciando entrenamiento: {total_label} episodios, "
-              f"{len(self.agents)} agentes, personalidad {personality}, "
-              f"turnos/episodio {turn_label}")
+              f"{len(self.agents)} agentes, turnos/episodio {turn_label}")
+        print("Personalidades: " + ", ".join(
+            f"{name}={info['personality']}"
+            for name, info in self.agents.items()))
+        print("Fin del episodio: "
+              + TERMINATION_LABELS.get(self.termination_mode,
+                                       self.termination_mode))
         print("=" * 60)
 
         try:
@@ -108,6 +180,7 @@ class VisualTrainingEnvironment:
                     self.agents,
                     personality=self.personality,
                     max_turns=self.max_turns,
+                    termination_mode=self.termination_mode,
                     seed=self.episode_count,
                 )
                 self.episode_count += 1
@@ -195,6 +268,7 @@ class VisualTrainingEnvironment:
         if terminations:
             labels = {
                 "victoria": "victoria",
+                "bancarrota_primer_jugador": "bancarrota del primer jugador",
                 "limite_turnos": "limite de turnos",
                 "detenido": "detenido",
                 "fin": "fin",
@@ -229,15 +303,16 @@ class VisualTrainingEnvironment:
         for name, info in self.agents.items():
             if not info.get("is_rl"):
                 continue
+            personality = info.get("personality") or self.personality
             filename = model_filename(
-                name, label, self.personality, timestamp)
+                name, label, personality, timestamp)
             path = Path(save_dir) / filename
             win_rate = (self.training_stats["wins"].get(name, 0)
                         / max(self.episode_count, 1))
             info["agent"].save_model(
                 path,
                 episodes=self.episode_count,
-                personality=self.personality,
+                personality=personality,
                 win_rate=win_rate,
                 avg_reward=avg_reward,
             )
@@ -247,7 +322,7 @@ class VisualTrainingEnvironment:
                     "agent": name,
                     "color": info.get("color"),
                     "episodes": self.episode_count,
-                    "personality": self.personality,
+                    "personality": personality,
                     "win_rate": win_rate,
                     "avg_reward": avg_reward,
                 },
@@ -266,12 +341,27 @@ def main():
     parser.add_argument("--agents", type=int, default=4,
                         help="Numero de agentes (2-10).")
     parser.add_argument("--personality", default="Balanceado",
-                        help="Personalidad de recompensa.")
+                        help="Personalidad por defecto de los agentes.")
+    parser.add_argument("--personalities", default=None,
+                        help="Personalidades por agente: lista separada por "
+                             "comas (Balanceado,Agresivo,...) o pares "
+                             "Agente_Rojo=Agresivo,Agente_Azul=Conservador.")
     parser.add_argument("--load-existing", action="store_true",
                         help="Carga el mejor modelo compatible de cada color.")
     parser.add_argument("--max-turns", type=int, default=2000,
                         help="Turnos maximos por episodio (0 = sin limite).")
+    parser.add_argument("--termination", choices=[
+        TERMINATION_TOTAL_MINUS_ONE, TERMINATION_FIRST_PLAYER,
+    ], default=TERMINATION_TOTAL_MINUS_ONE,
+        help="Fin del episodio: total_minus_one (quede 1 jugador) o "
+             "first_player (quiebre el primer jugador).")
     args = parser.parse_args()
+
+    try:
+        personalities = parse_personalities(
+            args.personalities, args.agents, args.personality)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     trainer = VisualTrainingEnvironment()
     trainer.run_training_session(
@@ -280,6 +370,8 @@ def main():
         personality=args.personality,
         load_existing=args.load_existing,
         max_turns=args.max_turns,
+        personalities=personalities,
+        termination_mode=args.termination,
     )
     return 0
 

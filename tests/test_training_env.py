@@ -1,9 +1,15 @@
 """Pruebas del entorno headless de entrenamiento."""
 
 from game.data import BOARD_PROPERTIES
-from game.engine import Player
+from game.engine import MonopolyGame, Player
 from game.rewards import RewardControllers
-from game.training_env import _resolve_landing, run_training_episode
+from game.training_env import (
+    TERMINATION_FIRST_PLAYER,
+    TERMINATION_TOTAL_MINUS_ONE,
+    _episode_finished,
+    _resolve_landing,
+    run_training_episode,
+)
 from models.monopoly_agent import MonopolyAgent
 
 
@@ -20,6 +26,71 @@ def _agents():
             "is_rl": True,
         },
     }
+
+
+def test_termination_mode_uses_total_minus_one_or_first_player():
+    game = MonopolyGame()
+    first = Player(name="Primero", color="red")
+    second = Player(name="Segundo", color="blue")
+    game.players = [first, second]
+
+    assert not _episode_finished(game, TERMINATION_TOTAL_MINUS_ONE)
+    assert not _episode_finished(game, TERMINATION_FIRST_PLAYER)
+
+    second.bankrupt = True
+    assert _episode_finished(game, TERMINATION_TOTAL_MINUS_ONE)
+    assert not _episode_finished(game, TERMINATION_FIRST_PLAYER)
+
+    second.bankrupt = False
+    first.bankrupt = True
+    assert _episode_finished(game, TERMINATION_FIRST_PLAYER)
+
+
+def test_training_episode_accepts_a_personality_per_agent():
+    agents = _agents()
+    agents["Agente_Rojo"]["personality"] = "Conservador"
+    agents["Agente_Azul"]["personality"] = "Agresivo"
+
+    result = run_training_episode(agents, max_turns=60, seed=7)
+
+    assert result["personalities"] == {
+        "Agente_Rojo": "Conservador",
+        "Agente_Azul": "Agresivo",
+    }
+    assert result["termination_mode"] == TERMINATION_TOTAL_MINUS_ONE
+
+
+def test_training_episode_reports_first_player_termination_mode():
+    result = run_training_episode(
+        _agents(), max_turns=20, seed=3,
+        termination_mode=TERMINATION_FIRST_PLAYER)
+
+    assert result["termination_mode"] == TERMINATION_FIRST_PLAYER
+    assert result["termination_reason"] in {
+        "bancarrota_primer_jugador", "limite_turnos", "detenido", "fin"}
+
+
+def test_first_player_mode_ends_when_first_player_goes_bankrupt(monkeypatch):
+    import game.training_env as training_env
+
+    def bankrupt_first(game, player, *args, **kwargs):
+        if player.name == "Agente_Rojo":
+            game.bankrupt_player(player, None)
+            return
+        game.players[1].bankrupt = True
+
+    monkeypatch.setattr(training_env, "_resolve_landing", bankrupt_first)
+    # Todas las tiradas suman 3: no hay dobles ni cárcel inesperada.
+    dice = iter([1, 2] * 100)
+    monkeypatch.setattr(training_env.random, "randint", lambda *_a: next(dice))
+
+    result = run_training_episode(
+        _agents(), max_turns=50, seed=3,
+        termination_mode=TERMINATION_FIRST_PLAYER)
+
+    assert result["termination_reason"] == "bancarrota_primer_jugador"
+    assert result["game"].players[0].bankrupt
+    assert result["turns"] == 0
 
 
 def test_training_episode_runs_and_keeps_state_consistent():
