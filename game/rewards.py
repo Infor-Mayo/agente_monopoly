@@ -205,34 +205,45 @@ def _cash_buffer(game, player, target=300):
         - max(0, target - player.money) * 0.5
 
 
+def _development_bonus(game, player):
+    """Incentivo comun para que toda personalidad aprenda a construir.
+
+    Cada personalidad conserva sus propios bonuses y penalizaciones, pero
+    ninguna se queda sin una senal positiva para edificar cuando completa un
+    color. Sin esto, varias personalidades nunca elegirian construir.
+    """
+    houses = sum(prop.houses for prop in player.properties)
+    hotels = sum(1 for prop in player.properties if prop.houses == 5)
+    developed = {
+        prop.color_group for prop in player.properties
+        if prop.houses > 0
+        and prop.color_group not in (None, "none", "railroad", "utility")
+        and game.owns_color_group(player, prop.color_group)
+    }
+    return houses * 100 + hotels * 150 + len(developed) * 100
+
+
 def calculate_reward(game, player, controllers, personality="Balanceado"):
-    """Calcula la recompensa segun la personalidad seleccionada"""
-    if personality == "Balanceado" or personality not in PERSONALITIES:
-        return (game.get_net_worth(player)
-                + _skill_bonus(controllers, player.name))
-
+    """Calcula la recompensa segun la personalidad seleccionada."""
     if personality == "Negociador":
-        return _negotiator_reward(game, player, controllers)
+        reward = _negotiator_reward(game, player, controllers)
+    elif personality == "Agresivo":
+        reward = _aggressive_reward(game, player, controllers)
+    elif personality == "Conservador":
+        reward = _conservative_reward(game, player, controllers)
+    elif personality == "Constructor":
+        reward = _builder_reward(game, player, controllers)
+    elif personality == "Oportunista":
+        reward = _opportunist_reward(game, player, controllers)
+    elif personality == "Monopolista":
+        reward = _monopolist_reward(game, player, controllers)
+    elif personality == "Especulador":
+        reward = _speculator_reward(game, player, controllers)
+    else:
+        reward = (game.get_net_worth(player)
+                  + _skill_bonus(controllers, player.name))
 
-    if personality == "Agresivo":
-        return _aggressive_reward(game, player, controllers)
-
-    if personality == "Conservador":
-        return _conservative_reward(game, player, controllers)
-
-    if personality == "Constructor":
-        return _builder_reward(game, player, controllers)
-
-    if personality == "Oportunista":
-        return _opportunist_reward(game, player, controllers)
-
-    if personality == "Monopolista":
-        return _monopolist_reward(game, player, controllers)
-
-    if personality == "Especulador":
-        return _speculator_reward(game, player, controllers)
-
-    return game.get_net_worth(player)
+    return reward + _development_bonus(game, player)
 
 
 def _aggressive_reward(game, player, controllers):

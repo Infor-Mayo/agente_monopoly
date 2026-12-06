@@ -172,6 +172,21 @@ def test_negotiator_reward_values_building_in_a_monopoly():
     assert after > before
 
 
+def test_every_personality_rewards_building():
+    from game.rewards import PERSONALITIES
+
+    for personality in PERSONALITIES:
+        game, red, _blue, controllers = _game()
+        assert game.buy_property(red, 1)
+        assert game.buy_property(red, 3)
+        before = calculate_reward(game, red, controllers, personality)
+
+        assert game.build_house(red, game.get_property_at_position(1))
+        after = calculate_reward(game, red, controllers, personality)
+
+        assert after > before, personality
+
+
 def test_trade_proposer_rotates_by_round_not_by_turn_count():
     game, red, blue, _controllers = _game()
 
