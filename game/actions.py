@@ -68,8 +68,11 @@ def get_legal_actions(game, player):
     return sorted(legal)
 
 
-def apply_action(game, player, action):
+def apply_action(game, player, action, min_cash_reserve=0):
     """Aplica una acción con las reglas del motor.
+
+    ``min_cash_reserve`` permite que el entrenamiento exija un colchón de
+    efectivo antes de construir; la GUI y el resto de llamadas usan 0.
 
     Devuelve ``(success, description)``.
     """
@@ -87,6 +90,8 @@ def apply_action(game, player, action):
     if action == ACTION_BUILD:
         for prop in player.properties:
             if game.can_build_house(player, prop):
+                if player.money - prop.house_cost < max(0, min_cash_reserve):
+                    continue
                 if game.build_house(player, prop):
                     return True, f"CONSTRUYE en {prop.name} (casas:{prop.houses})"
         return False, ""

@@ -54,6 +54,7 @@ def main():
         from train_agents_visual import (
             VisualTrainingEnvironment,
             parse_personalities,
+            parse_skills,
         )
         from game.training_env import (
             TERMINATION_FIRST_PLAYER,
@@ -73,12 +74,19 @@ def main():
             finish = input(
                 "Fin del episodio (1 = quede 1 jugador, "
                 "2 = primer jugador) [1]: ").strip()
+            raw_skills = input(
+                "Habilidades (todas, ninguna o subastas,comercio,fondos) "
+                "[todas]: ").strip() or "todas"
+            trade_every = int(input(
+                "Intentar un trato cada N turnos [15]: ") or "15")
         except (ValueError, KeyboardInterrupt, EOFError):
             print("Entrada no válida. Usando 200 episodios y 4 agentes.")
             episodes, num_agents = 200, 4
             default_personality = "Balanceado"
             raw_personalities = ""
             finish = "1"
+            raw_skills = "todas"
+            trade_every = 15
 
         try:
             personalities = parse_personalities(
@@ -87,6 +95,13 @@ def main():
             print(f"Personalidades no válidas: {exc}")
             print("Se usará la personalidad por defecto.")
             personalities = None
+
+        try:
+            skills = parse_skills(raw_skills)
+        except ValueError as exc:
+            print(f"Habilidades no válidas: {exc}")
+            print("Se usarán todas las habilidades.")
+            skills = parse_skills("todas")
 
         termination_mode = (
             TERMINATION_FIRST_PLAYER if finish == "2"
@@ -97,7 +112,8 @@ def main():
             episodes=max(0, episodes), num_agents=num_agents,
             personality=default_personality,
             personalities=personalities,
-            termination_mode=termination_mode)
+            termination_mode=termination_mode,
+            skills=skills, trade_every=max(1, trade_every))
         return 0
 
     print("Opción no válida.")

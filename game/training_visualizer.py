@@ -5,6 +5,7 @@ import threading
 import time
 import os
 
+from .negotiation import normalize_skills
 from .rewards import RewardControllers
 from .engine import Player
 from .training_checkpoint import (
@@ -64,6 +65,7 @@ class TrainingVisualizer:
             'strategies': {},
             'action_counts': {},
             'terminations': {},
+            'skill_metrics': {},
         }
         self.action_log = []
         self.main_board_players = []
@@ -75,6 +77,9 @@ class TrainingVisualizer:
         self.personalities = {}
         self.personality_vars = {}
         self.termination_mode = TERMINATION_TOTAL_MINUS_ONE
+        self.skills = normalize_skills()
+        self.trade_every = 15
+        self.skills_vars = {}
         self.controllers = RewardControllers()
 
         self._ui_queue = queue.Queue()
@@ -197,6 +202,43 @@ class TrainingVisualizer:
             fg_color=BTN_GREEN, button_color=BTN_GREEN_HOVER,
             font=ctk.CTkFont(size=11),
             width=240).pack(side="left", padx=4, fill="x", expand=True)
+
+        skills_frame = ctk.CTkFrame(
+            config_frame, fg_color=BG_MID, corner_radius=6)
+        skills_frame.pack(pady=3, padx=10, fill="x")
+        ctk.CTkLabel(
+            skills_frame, text="HABILIDADES DE NEGOCIACION",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=TEXT_GOLD).pack(pady=(4, 2))
+        skills_row = ctk.CTkFrame(skills_frame, fg_color=BG_MID)
+        skills_row.pack(fill="x", padx=6, pady=(0, 4))
+        self.skills_vars = {}
+        for key, label in (
+                ("auctions", "Subastas"),
+                ("trading", "Comercio"),
+                ("fund_management", "Fondos")):
+            var = tk.BooleanVar(value=True)
+            self.skills_vars[key] = var
+            ctk.CTkCheckBox(
+                skills_row, text=label, variable=var,
+                fg_color=BTN_GREEN, hover_color=BTN_GREEN_HOVER,
+                text_color=TEXT_WHITE,
+                font=ctk.CTkFont(size=10)).pack(
+                    side="left", padx=4, expand=True)
+        self.trade_every_var = tk.IntVar(value=15)
+        ctk.CTkLabel(
+            skills_row, text="Trato cada",
+            font=ctk.CTkFont(size=10),
+            text_color=TEXT_DIM).pack(side="left", padx=(8, 2))
+        ctk.CTkEntry(
+            skills_row, textvariable=self.trade_every_var,
+            font=ctk.CTkFont(size=10), width=42,
+            fg_color=BG_DARKER,
+            border_color=BTN_GREEN).pack(side="left", padx=(0, 4))
+        ctk.CTkLabel(
+            skills_row, text="turnos",
+            font=ctk.CTkFont(size=10),
+            text_color=TEXT_DIM).pack(side="left", padx=(0, 4))
 
         personality_frame = ctk.CTkFrame(
             config_frame, fg_color=BG_MID, corner_radius=6)
@@ -450,6 +492,12 @@ class TrainingVisualizer:
                 for name, info in self.agents.items()},
             'termination_mode': self.termination_mode,
             'save_every': self.save_every,
+            'skills': dict(self.skills),
+            'trade_every': self.trade_every,
+            'skill_metrics': {
+                name: dict(metrics)
+                for name, metrics in
+                self.training_stats.get('skill_metrics', {}).items()},
         }, model_dir=self.model_dir)
 
     def _restore_state(self, state):
@@ -459,6 +507,17 @@ class TrainingVisualizer:
             self.training_stats['wins'][name] = int(wins.get(name, 0))
             self.training_stats['agent_rewards'][name] = float(
                 rewards.get(name, 0.0))
+            self.training_stats['skill_metrics'].setdefault(name, {})
+        saved_skills = state.get('skill_metrics') or {}
+        for name, metrics in saved_skills.items():
+            if name not in self.training_stats['skill_metrics']:
+                continue
+            target = self.training_stats['skill_metrics'][name]
+            for key, value in (metrics or {}).items():
+                if key == 'cash':
+                    target[key] = value
+                else:
+                    target[key] = target.get(key, 0) + value
         self.training_stats['episodes_completed'] = self._total_episodes()
 
     def _apply_saved_personalities(self, state):
@@ -509,6 +568,9 @@ class TrainingVisualizer:
             name: var.get() for name, var in self.personality_vars.items()}
         self.termination_mode = TERMINATION_LABEL_TO_MODE.get(
             self.termination_var.get(), TERMINATION_TOTAL_MINUS_ONE)
+        self.skills = normalize_skills({
+            key: var.get() for key, var in self.skills_vars.items()})
+        self.trade_every = max(1, int(self.trade_every_var.get() or 1))
         colors = list(COLOR_TO_NAME.keys())
         requested_names = [
             f"Agente_{COLOR_TO_NAME[color]}"
@@ -563,6 +625,7 @@ class TrainingVisualizer:
             'strategies': {name: {} for name in self.agents},
             'action_counts': {name: {} for name in self.agents},
             'terminations': {},
+            'skill_metrics': {name: {} for name in self.agents},
         }
         self.action_log = []
         self._turn_counter = 0
@@ -699,6 +762,14 @@ class TrainingVisualizer:
                     'action_counts', {}).get(name, {}).items():
                 counts[action] = counts.get(action, 0) + count
 
+            skills = stats['skill_metrics'].setdefault(name, {})
+            for key, value in result.get(
+                    'skill_metrics', {}).get(name, {}).items():
+                if key == 'cash':
+                    skills[key] = value
+                else:
+                    skills[key] = skills.get(key, 0) + value
+
     def _run_episode(self):
         if not self.agents:
             return None
@@ -717,6 +788,8 @@ class TrainingVisualizer:
             pause_check=lambda: self.training_paused,
             turn_callback=turn_callback,
             termination_mode=self.termination_mode,
+            skills=self.skills,
+            trade_every=self.trade_every,
             seed=self._total_episodes(),
         )
         return result
@@ -865,6 +938,19 @@ class TrainingVisualizer:
                                      key=lambda item: -item[1])[:4]
                 lines.append("    Acciones: " + ", ".join(
                     f"{action} {count}" for action, count in top_actions))
+            skills = stats.get('skill_metrics', {}).get(name, {})
+            if skills.get('auctions_entered') \
+                    or skills.get('trades_proposed'):
+                lines.append(
+                    "    Negociacion: subastas "
+                    f"{skills.get('auctions_won', 0)}/"
+                    f"{skills.get('auctions_entered', 0)}, "
+                    f"tratos {skills.get('trades_accepted', 0)}/"
+                    f"{skills.get('trades_proposed', 0)} "
+                    f"(recibidos {skills.get('trades_received', 0)}), "
+                    "colores por trato "
+                    f"{skills.get('monopolies_via_trade', 0)}, "
+                    f"fondos ${skills.get('funds_raised', 0)}")
 
         lines.append("")
         terminations = stats.get('terminations', {})
@@ -1036,13 +1122,16 @@ class TrainingVisualizer:
                                      personality="Balanceado",
                                      load_existing=False, max_turns=2000,
                                      personalities=None,
-                                     termination_mode=TERMINATION_TOTAL_MINUS_ONE):
+                                     termination_mode=TERMINATION_TOTAL_MINUS_ONE,
+                                     skills=None, trade_every=15):
         if self.training_running or (self.training_thread is not None
                                      and self.training_thread.is_alive()):
             return False
         self.personality = personality
         self.personalities = dict(personalities or {})
         self.termination_mode = termination_mode
+        self.skills = normalize_skills(skills)
+        self.trade_every = max(1, int(trade_every or 1))
         self.max_episodes = episodes
         self.max_turns = max_turns or None
         self.training_paused = False

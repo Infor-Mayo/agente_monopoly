@@ -500,6 +500,52 @@ class MonopolyGame:
         player.money -= cost
         return True
 
+    def raise_funds(self, player: Player, target: int) -> list:
+        """Vende casas e hipoteca propiedades hasta reunir ``target``.
+
+        Se usa antes de declarar una bancarrota: en Monopoly el jugador puede
+        vender edificios a mitad de precio e hipotecar propiedades para pagar
+        una deuda. Devuelve la lista de acciones aplicadas para poder
+        registrarlas en el entrenamiento y en la interfaz.
+        """
+        actions = []
+        if target <= player.money:
+            return actions
+
+        # Primero se venden casas/hoteles (siempre de forma uniforme).
+        guard = 0
+        while player.money < target and guard < 100:
+            candidates = [
+                prop for prop in player.properties
+                if self.can_sell_house(player, prop)
+            ]
+            if not candidates:
+                break
+            prop = max(candidates,
+                       key=lambda p: (p.houses, p.house_cost, p.price))
+            if not self.sell_house(player, prop):
+                break
+            actions.append(("vender_casa", prop))
+            guard += 1
+
+        # Después se hipotecan propiedades libres de edificios. Se empieza por
+        # las más baratas para conservar las que producen mejores rentas.
+        guard = 0
+        while player.money < target and guard < 100:
+            candidates = [
+                prop for prop in player.properties
+                if not prop.mortgaged and prop.houses == 0
+            ]
+            if not candidates:
+                break
+            prop = min(candidates, key=lambda p: (p.price, p.position))
+            if not self.mortgage_property(player, prop):
+                break
+            actions.append(("hipotecar", prop))
+            guard += 1
+
+        return actions
+
     def get_net_worth(self, player: Player) -> int:
         """Valor neto: efectivo + propiedades - valor de las hipotecas.
 

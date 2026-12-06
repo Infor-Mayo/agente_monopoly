@@ -21,6 +21,17 @@ class RewardControllers:
         self.taxes_paid = {}
         self.mortgages_done = {}
         self.unmortgages_done = {}
+        self.houses_sold = {}
+        self.funds_raised = {}
+        self.auctions_entered = {}
+        self.auctions_won = {}
+        self.auction_spend = {}
+        self.auction_overpay = {}
+        self.trades_proposed = {}
+        self.trades_accepted = {}
+        self.trades_rejected = {}
+        self.trades_received = {}
+        self.monopolies_via_trade = {}
         self.net_worth_start = {}
         self.net_worth_end = {}
 
@@ -36,6 +47,17 @@ class RewardControllers:
             self.taxes_paid[name] = 0
             self.mortgages_done[name] = 0
             self.unmortgages_done[name] = 0
+            self.houses_sold[name] = 0
+            self.funds_raised[name] = 0
+            self.auctions_entered[name] = 0
+            self.auctions_won[name] = 0
+            self.auction_spend[name] = 0
+            self.auction_overpay[name] = 0
+            self.trades_proposed[name] = 0
+            self.trades_accepted[name] = 0
+            self.trades_rejected[name] = 0
+            self.trades_received[name] = 0
+            self.monopolies_via_trade[name] = 0
             self.net_worth_start[name] = starting_money
             self.net_worth_end[name] = starting_money
 
@@ -68,6 +90,44 @@ class RewardControllers:
 
     def record_unmortgage(self, name):
         self.unmortgages_done[name] = self.unmortgages_done.get(name, 0) + 1
+
+    def record_sell_house(self, name):
+        self.houses_sold[name] = self.houses_sold.get(name, 0) + 1
+
+    def record_funds_raised(self, name, amount):
+        self.funds_raised[name] = self.funds_raised.get(name, 0) + int(amount)
+
+    def record_auction(self, name, won, bid, price):
+        self.auctions_entered[name] = self.auctions_entered.get(name, 0) + 1
+        if won:
+            self.auctions_won[name] = self.auctions_won.get(name, 0) + 1
+            self.auction_spend[name] = (
+                self.auction_spend.get(name, 0) + int(bid))
+            self.auction_overpay[name] = (
+                self.auction_overpay.get(name, 0)
+                + max(0, int(bid) - int(price)))
+
+    def record_trade(self, proposer, partner, accepted):
+        """Registra un trato desde el punto de vista del proponente.
+
+        ``trades_accepted`` cuenta solo los tratos que el agente propuso y
+        fueron aceptados; ``trades_received`` cuenta los que aceptó como
+        socio. Así la tasa aceptada/propuesta nunca supera el 100 %.
+        """
+        self.trades_proposed[proposer] = (
+            self.trades_proposed.get(proposer, 0) + 1)
+        if accepted:
+            self.trades_accepted[proposer] = (
+                self.trades_accepted.get(proposer, 0) + 1)
+            self.trades_received[partner] = (
+                self.trades_received.get(partner, 0) + 1)
+        else:
+            self.trades_rejected[proposer] = (
+                self.trades_rejected.get(proposer, 0) + 1)
+
+    def record_trade_monopoly(self, name):
+        self.monopolies_via_trade[name] = (
+            self.monopolies_via_trade.get(name, 0) + 1)
 
     def set_net_worth_end(self, name, worth):
         self.net_worth_end[name] = worth
@@ -117,11 +177,42 @@ PERSONALITIES["Especulador"] = {
     "reward_fn": "speculator"
 }
 
+# --- Negociador ---
+PERSONALITIES["Negociador"] = {
+    "description": "Premia subastas eficientes, tratos para completar colores y mantener un colchon de efectivo",
+    "reward_fn": "negotiator"
+}
+
+
+def _skill_bonus(controllers, name):
+    """Bonificacion comun por negociar bien (subastas, tratos y monopolios).
+
+    Es pequena frente al patrimonio para no dominar la senal, pero suficiente
+    para que la politica distinga una subasta eficiente de una que gasta de
+    mas o un trato que completa un color.
+    """
+    auctions = controllers.auctions_won.get(name, 0)
+    overpay = controllers.auction_overpay.get(name, 0)
+    trades = controllers.trades_accepted.get(name, 0)
+    trade_monopolies = controllers.monopolies_via_trade.get(name, 0)
+    return (auctions * 80) - (overpay * 0.5) + (trades * 100) \
+        + (trade_monopolies * 500)
+
+
+def _cash_buffer(game, player, target=300):
+    """Premia mantener efectivo cerca del colchon y castiga quedarse seco."""
+    return min(player.money, target) * 0.1 \
+        - max(0, target - player.money) * 0.5
+
 
 def calculate_reward(game, player, controllers, personality="Balanceado"):
     """Calcula la recompensa segun la personalidad seleccionada"""
     if personality == "Balanceado" or personality not in PERSONALITIES:
-        return game.get_net_worth(player)
+        return (game.get_net_worth(player)
+                + _skill_bonus(controllers, player.name))
+
+    if personality == "Negociador":
+        return _negotiator_reward(game, player, controllers)
 
     if personality == "Agresivo":
         return _aggressive_reward(game, player, controllers)
@@ -153,7 +244,8 @@ def _aggressive_reward(game, player, controllers):
 
     bonus = (bought * 50) + (houses * 100) + (rent_in * 0.5)
     penalty = -player.money * 0.05
-    return net_worth + bonus + penalty
+    return (net_worth + bonus + penalty
+            + _skill_bonus(controllers, name))
 
 
 def _conservative_reward(game, player, controllers):
@@ -167,7 +259,8 @@ def _conservative_reward(game, player, controllers):
     mortgage_penalty = -mortgages * 80
     rent_penalty = -rent_paid * 0.3
     property_penalty = -prop_val * 0.02
-    return net_worth + cash_bonus + mortgage_penalty + rent_penalty + property_penalty
+    return (net_worth + cash_bonus + mortgage_penalty + rent_penalty
+            + property_penalty + _skill_bonus(controllers, name))
 
 
 def _builder_reward(game, player, controllers):
@@ -181,7 +274,9 @@ def _builder_reward(game, player, controllers):
             monopolies += 1
 
     hotel_bonus = sum(1 for p in player.properties if p.houses == 5) * 500
-    return (total_houses * 150) + (houses * 200) + (monopolies * 300) + hotel_bonus
+    return ((total_houses * 150) + (houses * 200) + (monopolies * 300)
+            + hotel_bonus + _cash_buffer(game, player)
+            + _skill_bonus(controllers, name))
 
 
 def _opportunist_reward(game, player, controllers):
@@ -192,7 +287,8 @@ def _opportunist_reward(game, player, controllers):
 
     go_bonus = go_passes * 300
     jail_penalty = -jail * 200
-    return net_worth + go_bonus + jail_penalty
+    return (net_worth + go_bonus + jail_penalty
+            + _skill_bonus(controllers, name))
 
 
 def _monopolist_reward(game, player, controllers):
@@ -215,7 +311,8 @@ def _monopolist_reward(game, player, controllers):
 
     monopoly_bonus = monopolies * 500
     fragmented_penalty = -fragmented * 100
-    return net_worth + monopoly_bonus + fragmented_penalty
+    return (net_worth + monopoly_bonus + fragmented_penalty
+            + _skill_bonus(controllers, player.name))
 
 
 def _speculator_reward(game, player, controllers):
@@ -225,4 +322,21 @@ def _speculator_reward(game, player, controllers):
     unmortgages = controllers.unmortgages_done.get(name, 0)
 
     flip_bonus = (mortgages + unmortgages) * 75
-    return net_worth + flip_bonus
+    return (net_worth + flip_bonus + _skill_bonus(controllers, player.name))
+
+
+def _negotiator_reward(game, player, controllers):
+    """Personalidad enfocada en subastas, tratos y liquidez."""
+    name = player.name
+    net_worth = game.get_net_worth(player)
+
+    monopolies = set()
+    for prop in player.properties:
+        if prop.color_group not in (None, "none", "railroad", "utility"):
+            if game.owns_color_group(player, prop.color_group):
+                monopolies.add(prop.color_group)
+
+    return (net_worth
+            + len(monopolies) * 350
+            + _cash_buffer(game, player, target=400)
+            + _skill_bonus(controllers, name))

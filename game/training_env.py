@@ -13,6 +13,7 @@ from .actions import (
     ACTION_BUY,
     ACTION_MORTGAGE,
     ACTION_NAMES,
+    ACTION_PASS,
     ACTION_SELL_HOUSE,
     ACTION_UNMORTGAGE,
     apply_action,
@@ -21,6 +22,12 @@ from .actions import (
 )
 from .data import BOARD_PROPERTIES
 from .engine import MonopolyGame, Player, PropertyType
+from .negotiation import (
+    cash_reserve,
+    normalize_skills,
+    resolve_training_auction,
+    resolve_training_trade,
+)
 from .rewards import PERSONALITIES, RewardControllers, calculate_reward
 
 TERMINATION_TOTAL_MINUS_ONE = "total_minus_one"
@@ -77,12 +84,38 @@ def _record_action(controllers, player, action, description,
     elif action == ACTION_UNMORTGAGE:
         controllers.record_unmortgage(player.name)
     elif action == ACTION_SELL_HOUSE:
-        pass
+        controllers.record_sell_house(player.name)
+
+
+def _record_raised_funds(controllers, player, actions, action_log,
+                         turn_count):
+    """Registra las ventas/hipotecas usadas para reunir efectivo."""
+    if not actions:
+        return
+    for kind, prop in actions:
+        if kind == "vender_casa":
+            controllers.record_sell_house(player.name)
+            action_log.append(
+                f"T{turn_count} {player.name}: VENDE CASA en {prop.name} "
+                "para reunir efectivo")
+        elif kind == "hipotecar":
+            controllers.record_mortgage(player.name)
+            action_log.append(
+                f"T{turn_count} {player.name}: HIPOTECA {prop.name} "
+                "para reunir efectivo")
 
 
 def _handle_jail(game, player, dice1, dice2, controllers, action_log,
-                 turn_count):
+                 turn_count, manage_funds=False):
     """Política simple para agentes en la cárcel, sin diálogos."""
+    if (manage_funds and player.money < 50 and player.jail_turns >= 2
+            and player.get_out_of_jail_cards == 0):
+        before = player.money
+        actions = game.raise_funds(player, 50)
+        _record_raised_funds(controllers, player, actions, action_log,
+                             turn_count)
+        controllers.record_funds_raised(player.name, player.money - before)
+
     if player.get_out_of_jail_cards > 0:
         success, message = game.try_leave_jail(
             player, dice1, dice2, use_card=True)
@@ -105,7 +138,8 @@ def _handle_jail(game, player, dice1, dice2, controllers, action_log,
 
 
 def _resolve_landing(game, player, dice_roll, controllers, action_log,
-                     turn_count, allow_card=True, rent_multiplier=1):
+                     turn_count, allow_card=True, rent_multiplier=1,
+                     manage_funds=False):
     """Resuelve la casilla actual: impuestos, cartas, alquiler o compra."""
     position = player.position
     square = BOARD_PROPERTIES.get(position)
@@ -116,6 +150,13 @@ def _resolve_landing(game, player, dice_roll, controllers, action_log,
 
     if square_type == "tax":
         amount = square["amount"]
+        if manage_funds and player.money < amount:
+            before = player.money
+            actions = game.raise_funds(player, amount)
+            _record_raised_funds(controllers, player, actions, action_log,
+                                 turn_count)
+            controllers.record_funds_raised(
+                player.name, player.money - before)
         player.money -= amount
         controllers.record_tax(player.name, amount)
         action_log.append(f"T{turn_count} {player.name}: IMPUESTO -${amount}")
@@ -150,7 +191,8 @@ def _resolve_landing(game, player, dice_roll, controllers, action_log,
                 if card.get("action") == "move_to_nearest" else 1
             _resolve_landing(
                 game, player, dice_roll, controllers, action_log, turn_count,
-                allow_card=False, rent_multiplier=multiplier)
+                allow_card=False, rent_multiplier=multiplier,
+                manage_funds=manage_funds)
         return
 
     prop = game.get_property_at_position(position)
@@ -162,6 +204,13 @@ def _resolve_landing(game, player, dice_roll, controllers, action_log,
     rent = game.calculate_rent(prop) * max(1, rent_multiplier)
     if prop.property_type == PropertyType.UTILITY:
         rent *= max(1, dice_roll)
+
+    if manage_funds and player.money < rent:
+        before = player.money
+        actions = game.raise_funds(player, rent)
+        _record_raised_funds(controllers, player, actions, action_log,
+                             turn_count)
+        controllers.record_funds_raised(player.name, player.money - before)
 
     if player.money >= rent:
         game.pay_rent(player, prop, dice_roll,
@@ -236,7 +285,8 @@ def _winner(game):
 def run_training_episode(agents, personality="Balanceado", max_turns=None,
                          stop_check=None, pause_check=None,
                          turn_callback=None, seed=None,
-                         termination_mode=TERMINATION_TOTAL_MINUS_ONE):
+                         termination_mode=TERMINATION_TOTAL_MINUS_ONE,
+                         skills=None, trade_every=15):
     """Ejecuta un episodio completo y devuelve estadísticas.
 
     ``agents`` es un dict ``name -> {'agent': MonopolyAgent, 'color': str,
@@ -248,8 +298,14 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
 
     - ``total_minus_one``: cuando todos menos uno han quebrado.
     - ``first_player``: cuando quiebra el primer jugador de la partida.
+
+    ``skills`` activa las habilidades avanzadas: subastas, comercio y
+    gestión de fondos. ``trade_every`` indica cada cuántos turnos se intenta
+    un intercambio.
     """
     termination_mode = _normalize_termination(termination_mode)
+    skills = normalize_skills(skills)
+    trade_every = max(1, int(trade_every or 1))
     if seed is not None:
         random.seed(seed)
 
@@ -295,6 +351,79 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
     agent_rewards = {name: 0.0 for name in agents}
     turn_count = 0
 
+    def _snapshot_rewards():
+        return {
+            p.name: calculate_reward(
+                game, p, controllers, personalities[p.name])
+            for p in game.players
+        }
+
+    def _apply_policy_event(decisions, before):
+        """Guarda las transiciones de una subasta o de un trato.
+
+        El estado de la partida antes del evento ya está en ``before``; la
+        diferencia de recompensa respecto a ese punto es la señal inmediata
+        para la decisión contextual.
+        """
+        after = _snapshot_rewards()
+        for decision in decisions:
+            if (not decision.get("used_policy")
+                    or decision.get("log_prob") is None):
+                continue
+            player = decision["player"]
+            info = agents.get(player.name)
+            if not info or not info.get("is_rl"):
+                continue
+            agent = info["agent"]
+            reward = after.get(player.name, 0.0) \
+                - before.get(player.name, 0.0)
+            rewards.append(reward)
+            agent_rewards[player.name] = (
+                agent_rewards.get(player.name, 0.0) + reward)
+            agent.store_transition(
+                decision["state"], decision["log_prob"], reward)
+            if len(agent.memory) >= 10:
+                agent.update_policy()
+                if agent.loss_history:
+                    losses.append(agent.loss_history[-1])
+        previous_rewards.update(after)
+        return after
+
+    def _run_auction_event(property_obj):
+        participants = [
+            p for p in game.players if not p.bankrupt and p.money > 0]
+        if not participants:
+            return
+        before = _snapshot_rewards()
+        event = resolve_training_auction(
+            game, property_obj, participants, agents, controllers,
+            action_log, turn_count)
+        if event is None:
+            return
+        _apply_policy_event(event["decisions"], before)
+
+    def _run_trade_round():
+        active = [p for p in game.players if not p.bankrupt]
+        if len(active) < 2:
+            return
+        proposer = active[turn_count % len(active)]
+        partners = [p for p in active if p is not proposer]
+        random.shuffle(partners)
+        for partner in partners:
+            before = _snapshot_rewards()
+            event = resolve_training_trade(
+                game, proposer, partner, agents, controllers,
+                action_log, turn_count)
+            if event is None:
+                continue
+            _apply_policy_event([{
+                "player": event["proposer"],
+                "state": event["state"],
+                "log_prob": event["log_prob"],
+                "used_policy": event["log_prob"] is not None,
+            }], before)
+            break
+
     def should_stop():
         return stop_check is not None and stop_check()
 
@@ -325,7 +454,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
             if player.in_jail:
                 success = _handle_jail(
                     game, player, dice1, dice2, controllers, action_log,
-                    turn_count)
+                    turn_count,
+                    manage_funds=skills["fund_management"])
                 last_message = action_log[-1] if action_log else ""
                 _notify(turn_callback, game, dice1, dice2, last_message)
                 if player.bankrupt or not success:
@@ -363,7 +493,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
 
             _resolve_landing(
                 game, player, rolled, controllers, action_log, turn_count,
-                allow_card=True)
+                allow_card=True,
+                manage_funds=skills["fund_management"])
 
             if player.bankrupt:
                 last_message = action_log[-1] if action_log else ""
@@ -376,7 +507,10 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 state = agent.get_state_representation(game, player)
                 legal_actions = get_legal_actions(game, player)
                 action, log_prob = agent.select_action(state, legal_actions)
-                success, description = apply_action(game, player, action)
+                min_reserve = (cash_reserve(player)
+                               if skills["fund_management"] else 0)
+                success, description = apply_action(
+                    game, player, action, min_cash_reserve=min_reserve)
                 if success:
                     _record_action(controllers, player, action, description,
                                    action_counts)
@@ -398,6 +532,15 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                     if agent.loss_history:
                         losses.append(agent.loss_history[-1])
 
+                # Si el agente decide no comprar (o no puede), la propiedad
+                # pasa a subasta. La puja se aprende con la misma politica.
+                landing_prop = game.get_property_at_position(player.position)
+                if (skills["auctions"] and not player.bankrupt
+                        and landing_prop is not None
+                        and landing_prop.owner is None
+                        and normalize_action(action) == ACTION_PASS):
+                    _run_auction_event(landing_prop)
+
             last_message = action_log[-1] if action_log else ""
             _notify(turn_callback, game, dice1, dice2, last_message)
 
@@ -413,6 +556,13 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
         game.current_player_index = (
             game.current_player_index + 1) % len(game.players)
         turn_count += 1
+
+        # Ronda de comercio: un jugador intenta completar un color con una
+        # propiedad del socio. Se hace después del turno para no alterar la
+        # acción principal que acaba de aprender el agente.
+        if (skills["trading"] and turn_count % trade_every == 0
+                and not _episode_finished(game, termination_mode)):
+            _run_trade_round()
 
     # Aprovechar las transiciones que no completaron el lote de 10.
     for info in agents.values():
@@ -439,6 +589,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
     house_counts = {}
     monopolies = {}
     strategies = {}
+    skill_metrics = {}
     for player in game.players:
         net_worths[player.name] = game.get_net_worth(player)
         property_counts[player.name] = len(player.properties)
@@ -447,6 +598,22 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
         monopolies[player.name] = _count_monopolies(game, player)
         strategies[player.name] = _classify_strategy(
             game, player, controllers, action_counts.get(player.name, {}))
+        name = player.name
+        skill_metrics[name] = {
+            "auctions_entered": controllers.auctions_entered.get(name, 0),
+            "auctions_won": controllers.auctions_won.get(name, 0),
+            "auction_spend": controllers.auction_spend.get(name, 0),
+            "auction_overpay": controllers.auction_overpay.get(name, 0),
+            "trades_proposed": controllers.trades_proposed.get(name, 0),
+            "trades_accepted": controllers.trades_accepted.get(name, 0),
+            "trades_rejected": controllers.trades_rejected.get(name, 0),
+            "trades_received": controllers.trades_received.get(name, 0),
+            "monopolies_via_trade": controllers.monopolies_via_trade.get(
+                name, 0),
+            "funds_raised": controllers.funds_raised.get(name, 0),
+            "houses_sold": controllers.houses_sold.get(name, 0),
+            "cash": player.money,
+        }
 
     return {
         "winner": winner.name if winner else "Empate",
@@ -464,5 +631,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
         "house_counts": house_counts,
         "monopolies": monopolies,
         "strategies": strategies,
+        "skills": skills,
+        "trade_every": trade_every,
+        "skill_metrics": skill_metrics,
         "game": game,
     }

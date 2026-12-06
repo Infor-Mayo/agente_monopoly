@@ -34,6 +34,19 @@ def test_training_smoke_and_model_save(tmp_path):
     assert {m["color"] for m in models} == {"red", "blue"}
 
 
+def test_parse_skills_accepts_aliases_and_none():
+    from train_agents_visual import parse_skills
+
+    assert parse_skills("todas") == {
+        "auctions": True, "trading": True, "fund_management": True}
+    assert parse_skills("subastas,comercio") == {
+        "auctions": True, "trading": True, "fund_management": False}
+    assert parse_skills("ninguna") == {
+        "auctions": False, "trading": False, "fund_management": False}
+    with pytest.raises(ValueError):
+        parse_skills("inventada")
+
+
 def test_parse_personalities_positional_and_named():
     from train_agents_visual import parse_personalities
 

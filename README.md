@@ -111,6 +111,11 @@ venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
 rem Terminar cuando quiebre el primer jugador (en vez de esperar al total - 1)
 venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
   --termination first_player
+
+rem Entrenar solo subastas y comercio, con un trato cada 10 turnos
+venv\Scripts\python.exe train_agents_visual.py --agents 2 ^
+  --skills "subastas,comercio" --trade-every 10 ^
+  --personalities "Negociador,Negociador"
 ```
 
 - `--episodes 0` entrena hasta pulsar `Ctrl+C`.
@@ -121,7 +126,8 @@ venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
 - `--personality` fija la personalidad por defecto; `--personalities` permite
   asignar una distinta a cada agente, ya sea por orden o con
   `Agente_Nombre=Personalidad`. Las opciones son `Balanceado`, `Agresivo`,
-  `Conservador`, `Constructor`, `Oportunista`, `Monopolista` y `Especulador`.
+  `Conservador`, `Constructor`, `Oportunista`, `Monopolista`, `Especulador`
+  y `Negociador` (subastas eficientes, tratos y liquidez).
 - `--termination` decide cuándo acaba el episodio:
   - `total_minus_one` (por defecto): hasta que todos menos uno quiebren.
   - `first_player`: hasta que quiebre el primer jugador de la partida.
@@ -132,16 +138,39 @@ venv\Scripts\python.exe train_agents_visual.py --agents 4 ^
 - `--save-every 25` autoguarda modelos y estado cada 25 episodios (por
   defecto). Con `0` solo guarda al terminar. Si se corta la luz, la próxima
   ejecución continúa desde el último autoguardado.
+- `--skills` activa las habilidades avanzadas: `todas` (por defecto),
+  `ninguna` o una lista con `subastas`, `comercio` y `fondos`.
+- `--trade-every` indica cada cuántos turnos se intenta un intercambio
+  (por defecto `15`).
 - Cada sesión guarda checkpoints en `agents/`, con la personalidad de cada
   agente en el nombre y en el índice. El estado de la sesión se guarda en
-  `agents/training_state.json`.
+  `agents/training_state.json` (incluye habilidades y métricas de negociación).
 - El progreso muestra recompensa media por agente, patrimonio, acciones
   realizadas, estrategia detectada (constructor, monopolista, agresivo,
   conservador, especulador, oportunista o balanceado) y el motivo de cierre
   de cada episodio (victoria, bancarrota del primer jugador, límite de turnos
   o detenido).
 
-También puedes usar `entrenar_agentes.py` para un menú interactivo.
+### Subastas, comercio y fondos
+
+El entrenamiento avanzado enseña cuatro hábitos con la misma red de 20
+features y 10 acciones (los checkpoints anteriores siguen siendo válidos):
+
+- **Subastas:** cuando un agente decide no comprar, la propiedad se subasta.
+  Cada agente elige una puja entre opciones legales que nunca tocan su colchón
+  de efectivo. La recompensa penaliza pagar por encima del precio de lista.
+- **Comercio:** cada `--trade-every` turnos un agente propone un trato para
+  conseguir una propiedad que le falta y completar un color. Puede ofrecer
+  dinero, una propiedad o ambos; el socio acepta si no pierde patrimonio y
+  conserva liquidez.
+- **Gestión de fondos:** si no puede pagar un alquiler o impuesto, el agente
+  vende casas e hipoteca propiedades antes de declararse en bancarrota.
+- **Construcción:** se exige un colchón de efectivo antes de construir, y las
+  personalidades premian completar monopolios y mantener liquidez.
+
+La pestaña de estadísticas muestra subastas ganadas, tratos aceptados,
+monopolios conseguidos por trato y fondos reunidos por agente. También puedes
+usar `entrenar_agentes.py` para un menú interactivo con estas opciones.
 
 ### Modelos
 

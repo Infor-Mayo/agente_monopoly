@@ -3078,7 +3078,7 @@ class MonopolyGUI:
             trainer = TrainingVisualizer(self)
             (episodes, speed, num_agents, personality, load_existing,
              max_turns, personalities,
-             termination_mode) = self._ask_episodes_dialog(trainer)
+             termination_mode, skills) = self._ask_episodes_dialog(trainer)
             if episodes is not None:
                 self.training_visualization_enabled = True
                 trainer.main_board_visualization = True
@@ -3086,7 +3086,9 @@ class MonopolyGUI:
                 started = trainer.start_training_on_main_board(
                     episodes, num_agents, personality, load_existing,
                     max_turns=max_turns, personalities=personalities,
-                    termination_mode=termination_mode)
+                    termination_mode=termination_mode,
+                    skills=skills,
+                    trade_every=(skills or {}).get("trade_every", 15))
                 if started:
                     trainer.create_stats_window()
                     self._add_training_pause_button(trainer)
@@ -3342,6 +3344,54 @@ class MonopolyGUI:
 
         ctk.CTkFrame(scroll_frame, height=2, fg_color=BG_DARK).pack(pady=5, padx=20, fill="x")
 
+        ctk.CTkLabel(scroll_frame, text="HABILIDADES DE NEGOCIACION",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color=GOLD
+        ).pack(pady=(8, 2))
+
+        skills_frame = ctk.CTkFrame(scroll_frame, fg_color=BG_MID,
+                                    corner_radius=6)
+        skills_frame.pack(pady=(2, 6), padx=20, fill="x")
+        skills_vars = {}
+        for key, text in (
+                ("auctions", "Subastas"),
+                ("trading", "Comercio"),
+                ("fund_management", "Gestion de fondos")):
+            var = tk.BooleanVar(value=True)
+            skills_vars[key] = var
+            ctk.CTkCheckBox(
+                skills_frame, text=text, variable=var,
+                fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                text_color=TEXT,
+                font=ctk.CTkFont(size=11)).pack(
+                    anchor="w", padx=10, pady=2)
+
+        trade_row = ctk.CTkFrame(skills_frame, fg_color=BG_MID)
+        trade_row.pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkLabel(
+            trade_row, text="Intentar trato cada",
+            font=ctk.CTkFont(size=10), text_color=TEXT_DIM).pack(
+                side="left")
+        trade_every_var = tk.IntVar(value=15)
+        ctk.CTkEntry(
+            trade_row, textvariable=trade_every_var, width=50,
+            font=ctk.CTkFont(size=10),
+            fg_color=BG_DARK, text_color=TEXT,
+            border_color=ACCENT).pack(side="left", padx=4)
+        ctk.CTkLabel(
+            trade_row, text="turnos",
+            font=ctk.CTkFont(size=10), text_color=TEXT_DIM).pack(
+                side="left")
+        ctk.CTkLabel(
+            scroll_frame,
+            text="Subastas: pujan sin gastar todo su efectivo.\n"
+                 "Comercio: ofrecen tratos para completar colores.\n"
+                 "Fondos: venden casas o hipotecan antes de quebrar.",
+            font=ctk.CTkFont(size=9), text_color=TEXT_DIM,
+            justify="left", wraplength=350).pack(pady=(0, 10))
+
+        ctk.CTkFrame(scroll_frame, height=2, fg_color=BG_DARK).pack(pady=5, padx=20, fill="x")
+
         load_existing_var = tk.BooleanVar(value=False)
 
         ctk.CTkLabel(scroll_frame, text="MODELOS PREVIOS",
@@ -3361,7 +3411,7 @@ class MonopolyGUI:
                      font=ctk.CTkFont(size=9),
                      text_color=TEXT_DIM).pack(pady=(0, 8))
 
-        result = [None] * 8
+        result = [None] * 9
 
         def on_ok():
             selected_names = [
@@ -3385,6 +3435,10 @@ class MonopolyGUI:
             result[6] = personalities
             result[7] = termination_by_label.get(
                 termination_var.get(), TERMINATION_TOTAL_MINUS_ONE)
+            result[8] = {
+                key: var.get() for key, var in skills_vars.items()}
+            result[8]["trade_every"] = max(
+                1, int(trade_every_var.get() or 1))
             dialog.destroy()
 
         def on_cancel():
@@ -3411,7 +3465,7 @@ class MonopolyGUI:
 
         dialog.wait_window()
         return (result[0], result[1], result[2], result[3], result[4],
-                result[5], result[6], result[7])
+                result[5], result[6], result[7], result[8])
 
     def _add_training_pause_button(self, trainer):
         self._trainer = trainer

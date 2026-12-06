@@ -459,6 +459,10 @@ def test_training_config_dialog_returns_turn_limit(gui, monkeypatch):
         "Agente_Amarillo": "Balanceado",
     }
     assert result[7] == TERMINATION_TOTAL_MINUS_ONE
+    assert result[8]["auctions"] is True
+    assert result[8]["trading"] is True
+    assert result[8]["fund_management"] is True
+    assert result[8]["trade_every"] == 15
 
 
 def test_training_config_dialog_supports_per_agent_personalities(

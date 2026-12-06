@@ -33,6 +33,7 @@ from game.training_checkpoint import (
     load_training_state,
     save_training_state,
 )
+from game.negotiation import normalize_skills
 from game.training_env import (
     PERSONALITY_NAMES,
     TERMINATION_FIRST_PLAYER,
@@ -40,6 +41,44 @@ from game.training_env import (
     TERMINATION_TOTAL_MINUS_ONE,
     run_training_episode,
 )
+
+
+SKILL_ALIASES = {
+    "subastas": "auctions",
+    "subasta": "auctions",
+    "auctions": "auctions",
+    "comercio": "trading",
+    "tratos": "trading",
+    "trading": "trading",
+    "fondos": "fund_management",
+    "gestion": "fund_management",
+    "fund_management": "fund_management",
+}
+
+
+def parse_skills(raw):
+    """Convierte ``--skills`` en el mapa de habilidades del entorno."""
+    if not raw:
+        return normalize_skills()
+    entries = [entry.strip().lower() for entry in str(raw).split(",")
+               if entry.strip()]
+    if not entries or entries[0] in ("ninguna", "none", "no"):
+        return normalize_skills({
+            "auctions": False, "trading": False,
+            "fund_management": False})
+    if entries[0] in ("todas", "all", "si", "yes"):
+        return normalize_skills()
+
+    selected = {"auctions": False, "trading": False,
+                "fund_management": False}
+    for entry in entries:
+        key = SKILL_ALIASES.get(entry)
+        if key is None:
+            raise ValueError(
+                f"Habilidad no valida: {entry}. Opciones: subastas, "
+                "comercio, fondos o todas.")
+        selected[key] = True
+    return normalize_skills(selected)
 
 
 def parse_personalities(raw, num_agents, default="Balanceado"):
@@ -115,11 +154,14 @@ class VisualTrainingEnvironment:
             "strategies": {},
             "action_counts": {},
             "terminations": {},
+            "skill_metrics": {},
         }
         self.agents = {}
         self.personality = "Balanceado"
         self.personalities = {}
         self.termination_mode = TERMINATION_TOTAL_MINUS_ONE
+        self.skills = normalize_skills()
+        self.trade_every = 15
         self.max_turns = 2000
         self.episode_offset = 0
         self.save_every = 50
@@ -179,6 +221,12 @@ class VisualTrainingEnvironment:
                 for name, info in self.agents.items()},
             "termination_mode": self.termination_mode,
             "save_every": self.save_every,
+            "skills": dict(self.skills),
+            "trade_every": self.trade_every,
+            "skill_metrics": {
+                name: dict(metrics)
+                for name, metrics in
+                self.training_stats.get("skill_metrics", {}).items()},
         }, model_dir=model_dir)
 
     def _restore_state(self, state):
@@ -188,6 +236,17 @@ class VisualTrainingEnvironment:
             self.training_stats["wins"][name] = int(wins.get(name, 0))
             self.training_stats["agent_rewards"][name] = float(
                 rewards.get(name, 0.0))
+            self.training_stats["skill_metrics"].setdefault(name, {})
+        saved_skills = state.get("skill_metrics") or {}
+        for name, metrics in saved_skills.items():
+            if name not in self.training_stats["skill_metrics"]:
+                continue
+            target = self.training_stats["skill_metrics"][name]
+            for key, value in (metrics or {}).items():
+                if key == "cash":
+                    target[key] = value
+                else:
+                    target[key] = target.get(key, 0) + value
         self.training_stats["total_rewards"] = float(
             state.get("total_rewards", 0.0))
         self.training_stats["reward_steps"] = int(
@@ -198,12 +257,15 @@ class VisualTrainingEnvironment:
                              personality="Balanceado", load_existing=False,
                              max_turns=2000, personalities=None,
                              termination_mode=TERMINATION_TOTAL_MINUS_ONE,
-                             resume=True, save_every=25):
+                             resume=True, save_every=25, skills=None,
+                             trade_every=15):
         self.max_episodes = int(episodes)
         self.max_turns = max_turns or None
         self.personality = personality
         self.personalities = dict(personalities or {})
         self.termination_mode = termination_mode
+        self.skills = normalize_skills(skills)
+        self.trade_every = max(1, int(trade_every or 1))
         self.save_every = max(0, int(save_every))
 
         resume_models = bool(resume and not load_existing)
@@ -234,6 +296,7 @@ class VisualTrainingEnvironment:
             "strategies": {name: {} for name in self.agents},
             "action_counts": {name: {} for name in self.agents},
             "terminations": {},
+            "skill_metrics": {name: {} for name in self.agents},
         }
         self.episode_count = 0
         if state and self.episode_offset:
@@ -258,6 +321,12 @@ class VisualTrainingEnvironment:
         print("Fin del episodio: "
               + TERMINATION_LABELS.get(self.termination_mode,
                                        self.termination_mode))
+        active_skills = [label for key, label in (
+            ("auctions", "subastas"), ("trading", "comercio"),
+            ("fund_management", "gestion de fondos"))
+            if self.skills.get(key)]
+        print("Habilidades: " + (", ".join(active_skills) or "ninguna")
+              + f" · trato cada {self.trade_every} turnos")
         print("=" * 60)
 
         try:
@@ -269,6 +338,8 @@ class VisualTrainingEnvironment:
                     personality=self.personality,
                     max_turns=self.max_turns,
                     termination_mode=self.termination_mode,
+                    skills=self.skills,
+                    trade_every=self.trade_every,
                     seed=self.episode_offset + self.episode_count,
                 )
                 self.episode_count += 1
@@ -322,6 +393,13 @@ class VisualTrainingEnvironment:
             for action, count in result.get(
                     "action_counts", {}).get(name, {}).items():
                 counts[action] = counts.get(action, 0) + count
+            skill_target = stats["skill_metrics"].setdefault(name, {})
+            for key, value in result.get(
+                    "skill_metrics", {}).get(name, {}).items():
+                if key == "cash":
+                    skill_target[key] = value
+                else:
+                    skill_target[key] = skill_target.get(key, 0) + value
 
     def display_training_progress(self):
         total = self._total_episodes()
@@ -348,6 +426,15 @@ class VisualTrainingEnvironment:
             if strategies:
                 top = max(strategies, key=strategies.get)
                 print(f"    estrategia detectada: {top}")
+            skills = self.training_stats["skill_metrics"].get(name, {})
+            if skills.get("auctions_entered") or skills.get("trades_proposed"):
+                print(
+                    f"    subastas {skills.get('auctions_won', 0)}/"
+                    f"{skills.get('auctions_entered', 0)} · "
+                    f"tratos {skills.get('trades_accepted', 0)}/"
+                    f"{skills.get('trades_proposed', 0)} · "
+                    f"colores por trato "
+                    f"{skills.get('monopolies_via_trade', 0)}")
         avg = (self.training_stats["total_rewards"]
                / max(1, self.training_stats["reward_steps"]))
         print(f"  Recompensa media por turno: {avg:.2f}")
@@ -396,6 +483,19 @@ class VisualTrainingEnvironment:
             print(f"  {i}. {name}: {wins} victorias ({pct:.1f}%), "
                   f"recompensa/ep {avg_agent:+.1f}, "
                   f"estrategia {top_strategy}")
+            skills = self.training_stats["skill_metrics"].get(name, {})
+            if skills:
+                print(
+                    f"     subastas ganadas "
+                    f"{skills.get('auctions_won', 0)}/"
+                    f"{skills.get('auctions_entered', 0)} · "
+                    f"tratos aceptados "
+                    f"{skills.get('trades_accepted', 0)}/"
+                    f"{skills.get('trades_proposed', 0)} "
+                    f"(recibidos {skills.get('trades_received', 0)}) · "
+                    f"monopolios por trato "
+                    f"{skills.get('monopolies_via_trade', 0)} · "
+                    f"fondos reunidos ${skills.get('funds_raised', 0)}")
 
     def save_trained_models(self, label=None):
         if not self.agents:
@@ -471,7 +571,18 @@ def main():
     ], default=TERMINATION_TOTAL_MINUS_ONE,
         help="Fin del episodio: total_minus_one (quede 1 jugador) o "
              "first_player (quiebre el primer jugador).")
+    parser.add_argument("--skills", default="todas",
+                        help="Habilidades avanzadas: todas, ninguna o lista "
+                             "con subastas, comercio y fondos.")
+    parser.add_argument("--trade-every", type=int, default=15,
+                        help="Cada cuantos turnos se intenta un intercambio.")
     args = parser.parse_args()
+
+    try:
+        skills = parse_skills(args.skills)
+    except ValueError as exc:
+        parser.error(str(exc))
+    trade_every = max(1, int(args.trade_every or 1))
 
     personalities = None
     if args.personalities:
@@ -492,6 +603,8 @@ def main():
         termination_mode=args.termination,
         resume=not args.fresh,
         save_every=args.save_every,
+        skills=skills,
+        trade_every=trade_every,
     )
     return 0
 

@@ -1,0 +1,190 @@
+"""Pruebas de las habilidades avanzadas: subastas, comercio y fondos."""
+
+import torch
+
+from game.engine import MonopolyGame, Player
+from game.negotiation import (
+    auction_bid_options,
+    auction_state,
+    build_trade_options,
+    cash_reserve,
+    resolve_training_auction,
+    resolve_training_trade,
+    trade_is_acceptable,
+    trade_state,
+)
+from game.rewards import RewardControllers, calculate_reward
+from game.training_env import _resolve_landing, run_training_episode
+from models.monopoly_agent import MonopolyAgent
+
+
+class _FixedAgent:
+    """Agente de prueba que siempre elige una opcion concreta."""
+
+    def __init__(self, index):
+        self.index = index
+
+    def select_action(self, state, legal_actions=None):
+        legal = list(legal_actions or [self.index])
+        index = min(max(0, self.index), len(legal) - 1)
+        return legal[index], torch.tensor(0.0)
+
+
+def _game():
+    game = MonopolyGame()
+    red = Player(name="Agente_Rojo", color="red", is_human=False,
+                 is_rl_agent=True)
+    blue = Player(name="Agente_Azul", color="blue", is_human=False,
+                  is_rl_agent=True)
+    game.players = [red, blue]
+    game.game_started = True
+    controllers = RewardControllers()
+    controllers.init_agent(red.name)
+    controllers.init_agent(blue.name)
+    return game, red, blue, controllers
+
+
+def test_auction_options_never_spend_the_cash_reserve():
+    game, red, _blue, _controllers = _game()
+    prop = game.get_property_at_position(1)
+
+    options = auction_bid_options(game, red, prop)
+
+    assert options[0] == 0
+    assert options == sorted(options)
+    assert max(options) <= red.money - cash_reserve(red)
+    assert max(options) > 0
+
+
+def test_auction_state_is_compatible_with_the_20_feature_model():
+    game, red, _blue, _controllers = _game()
+    prop = game.get_property_at_position(1)
+
+    state = auction_state(game, red, prop)
+    trade = trade_state(game, red, game.players[1], prop)
+
+    assert state.shape == (20,)
+    assert trade.shape == (20,)
+    assert all(value == value for value in state)  # sin NaN
+
+
+def test_auction_charges_once_and_records_the_winner():
+    game, red, blue, controllers = _game()
+    prop = game.get_property_at_position(1)
+    agents = {
+        red.name: {"agent": _FixedAgent(99), "is_rl": True},
+        blue.name: {"agent": _FixedAgent(99), "is_rl": True},
+    }
+    before = red.money + blue.money
+
+    result = resolve_training_auction(
+        game, prop, [red, blue], agents, controllers, [], 0)
+
+    assert result["winner"] in (red, blue)
+    assert result["applied"]
+    assert prop.owner is result["winner"]
+    assert red.money + blue.money == before - result["bid"]
+    assert controllers.auctions_won[result["winner"].name] == 1
+    assert all(decision["state"].shape == (20,)
+               for decision in result["decisions"])
+
+
+def test_trade_can_complete_a_color_group():
+    game, red, blue, controllers = _game()
+    assert game.buy_property(red, 1)
+    assert game.buy_property(blue, 3)
+    options = build_trade_options(game, red, blue)
+
+    assert options
+    offer = next(
+        option for option in options
+        if option.target is not None
+        and option.target.position == 3
+        and not option.give_props
+        and option.money_give >= 72)
+    assert trade_is_acceptable(game, blue, offer, red)
+
+    index = options.index(offer)
+    agents = {red.name: {"agent": _FixedAgent(index), "is_rl": True}}
+    result = resolve_training_trade(
+        game, red, blue, agents, controllers, [], 0)
+
+    assert result is not None and result["accepted"]
+    assert game.get_property_at_position(3).owner is red
+    assert game.owns_color_group(red, "brown")
+    assert controllers.monopolies_via_trade[red.name] == 1
+    assert controllers.trades_accepted[red.name] == 1
+    assert controllers.trades_proposed[red.name] == 1
+    assert controllers.trades_accepted[blue.name] == 0
+    assert controllers.trades_received[blue.name] == 1
+
+
+def test_raise_funds_sells_houses_and_mortgages_before_bankruptcy():
+    game, red, _blue, _controllers = _game()
+    assert game.buy_property(red, 1)
+    assert game.buy_property(red, 3)
+    prop = game.get_property_at_position(1)
+    assert game.build_house(red, prop)
+    red.money = 0
+
+    actions = game.raise_funds(red, 80)
+
+    assert red.money >= 80
+    assert any(kind == "vender_casa" for kind, _prop in actions)
+    assert any(kind == "hipotecar" for kind, _prop in actions)
+
+
+def test_fund_management_avoids_bankruptcy_by_mortgaging():
+    game, red, blue, controllers = _game()
+    assert game.buy_property(red, 1)
+    assert game.buy_property(blue, 3)
+    blue.money = 0
+    blue.position = 1
+
+    _resolve_landing(
+        game, blue, 7, controllers, [], 0, manage_funds=True)
+
+    assert not blue.bankrupt
+    assert blue.money >= 0
+    assert game.get_property_at_position(3).mortgaged
+
+
+def test_negotiator_reward_values_auction_wins():
+    game, red, _blue, controllers = _game()
+    before = calculate_reward(game, red, controllers, "Negociador")
+
+    controllers.record_auction(red.name, True, bid=60, price=60)
+    after = calculate_reward(game, red, controllers, "Negociador")
+
+    assert after > before
+
+
+def test_training_episode_reports_skill_metrics():
+    agents = {
+        "Agente_Rojo": {
+            "agent": MonopolyAgent(20, 10),
+            "color": "red",
+            "is_rl": True,
+            "personality": "Negociador",
+        },
+        "Agente_Azul": {
+            "agent": MonopolyAgent(20, 10),
+            "color": "blue",
+            "is_rl": True,
+            "personality": "Negociador",
+        },
+    }
+    result = run_training_episode(
+        agents, max_turns=120, seed=42, trade_every=10,
+        skills={"auctions": True, "trading": True,
+                "fund_management": True})
+
+    assert result["skills"] == {
+        "auctions": True, "trading": True, "fund_management": True}
+    for name in agents:
+        metrics = result["skill_metrics"][name]
+        for key in ("auctions_entered", "auctions_won",
+                    "trades_proposed", "trades_accepted",
+                    "trades_received", "monopolies_via_trade",
+                    "funds_raised"):
+            assert key in metrics
