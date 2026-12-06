@@ -27,6 +27,7 @@ from .negotiation import (
     normalize_skills,
     resolve_training_auction,
     resolve_training_trade,
+    rotate_trade_proposer,
 )
 from .rewards import PERSONALITIES, RewardControllers, calculate_reward
 
@@ -402,11 +403,15 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
             return
         _apply_policy_event(event["decisions"], before)
 
+    trade_rounds = 0
+
     def _run_trade_round():
+        nonlocal trade_rounds
         active = [p for p in game.players if not p.bankrupt]
         if len(active) < 2:
             return
-        proposer = active[turn_count % len(active)]
+        proposer = rotate_trade_proposer(active, trade_rounds)
+        trade_rounds += 1
         partners = [p for p in active if p is not proposer]
         random.shuffle(partners)
         for partner in partners:

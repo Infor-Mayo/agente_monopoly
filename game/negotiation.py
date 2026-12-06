@@ -54,6 +54,18 @@ def _active_players(game):
     return [player for player in game.players if not player.bankrupt]
 
 
+def rotate_trade_proposer(active_players, round_index):
+    """Elige al proponente rotando por ronda de comercio.
+
+    No se usa el número de turno: si ``trade_every`` comparte factor con el
+    número de jugadores, las rondas caerían siempre en el mismo índice y solo
+    un jugador propondría tratos.
+    """
+    if not active_players:
+        return None
+    return active_players[int(round_index) % len(active_players)]
+
+
 def _group_properties(game, color_group):
     return [prop for prop in game.properties.values()
             if prop.color_group == color_group]

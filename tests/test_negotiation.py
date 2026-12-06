@@ -10,6 +10,7 @@ from game.negotiation import (
     cash_reserve,
     resolve_training_auction,
     resolve_training_trade,
+    rotate_trade_proposer,
     trade_is_acceptable,
     trade_state,
 )
@@ -157,6 +158,49 @@ def test_negotiator_reward_values_auction_wins():
     after = calculate_reward(game, red, controllers, "Negociador")
 
     assert after > before
+
+
+def test_trade_proposer_rotates_by_round_not_by_turn_count():
+    game, red, blue, _controllers = _game()
+
+    assert rotate_trade_proposer([red, blue], 0) is red
+    assert rotate_trade_proposer([red, blue], 1) is blue
+    assert rotate_trade_proposer([red, blue], 2) is red
+    assert rotate_trade_proposer([], 0) is None
+
+
+def test_trade_rounds_rotate_proposer_with_even_frequency(
+        monkeypatch):
+    agents = {
+        "Agente_Rojo": {
+            "agent": MonopolyAgent(20, 10),
+            "color": "red",
+            "is_rl": True,
+            "personality": "Negociador",
+        },
+        "Agente_Azul": {
+            "agent": MonopolyAgent(20, 10),
+            "color": "blue",
+            "is_rl": True,
+            "personality": "Negociador",
+        },
+    }
+    proposers = []
+
+    def fake_trade(game, proposer, partner, agents, controllers,
+                   action_log, turn_count):
+        proposers.append(proposer.name)
+        return None
+
+    monkeypatch.setattr(
+        "game.training_env.resolve_training_trade", fake_trade)
+    run_training_episode(
+        agents, max_turns=10, seed=11, trade_every=2,
+        skills={"auctions": False, "trading": True,
+                "fund_management": False})
+
+    assert "Agente_Rojo" in proposers
+    assert "Agente_Azul" in proposers
 
 
 def test_training_episode_reports_skill_metrics():
