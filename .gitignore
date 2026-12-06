@@ -141,3 +141,6 @@ agents/training_state.json
 trained_models/
 .monipoliagent/
 *.spec
+
+# Respaldos manuales de checkpoints
+agents/backup_*/
