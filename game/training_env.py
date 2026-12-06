@@ -287,7 +287,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                          stop_check=None, pause_check=None,
                          turn_callback=None, seed=None,
                          termination_mode=TERMINATION_TOTAL_MINUS_ONE,
-                         skills=None, trade_every=15):
+                         skills=None, trade_every=15, exploration=0.0):
     """Ejecuta un episodio completo y devuelve estadísticas.
 
     ``agents`` es un dict ``name -> {'agent': MonopolyAgent, 'color': str,
@@ -302,11 +302,13 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
 
     ``skills`` activa las habilidades avanzadas: subastas, comercio y
     gestión de fondos. ``trade_every`` indica cada cuántos turnos se intenta
-    un intercambio.
+    un intercambio. ``exploration`` prueba acciones legales al azar con esa
+    probabilidad para descubrir conductas nuevas (por ejemplo, construir).
     """
     termination_mode = _normalize_termination(termination_mode)
     skills = normalize_skills(skills)
     trade_every = max(1, int(trade_every or 1))
+    exploration = max(0.0, min(1.0, float(exploration or 0.0)))
     if seed is not None:
         random.seed(seed)
 
@@ -511,7 +513,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 agent = info["agent"]
                 state = agent.get_state_representation(game, player)
                 legal_actions = get_legal_actions(game, player)
-                action, log_prob = agent.select_action(state, legal_actions)
+                action, log_prob = agent.select_action(
+                    state, legal_actions, epsilon=exploration)
                 min_reserve = (cash_reserve(player)
                                if skills["fund_management"] else 0)
                 success, description = apply_action(

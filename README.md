@@ -142,6 +142,9 @@ venv\Scripts\python.exe train_agents_visual.py --agents 2 ^
   `ninguna` o una lista con `subastas`, `comercio` y `fondos`.
 - `--trade-every` indica cada cuántos turnos se intenta un intercambio
   (por defecto `15`).
+- `--exploration 0.05` prueba un 5 % de acciones legales al azar durante el
+  entrenamiento. Sirve para que un agente descubra conductas que su política
+  actual casi nunca elige, como construir; en evaluación se usa `0`.
 - Cada sesión guarda checkpoints en `agents/`, con la personalidad de cada
   agente en el nombre y en el índice. El estado de la sesión se guarda en
   `agents/training_state.json` (incluye habilidades y métricas de negociación).
@@ -151,9 +154,9 @@ venv\Scripts\python.exe train_agents_visual.py --agents 2 ^
   de cada episodio (victoria, bancarrota del primer jugador, límite de turnos
   o detenido).
 
-### Subastas, comercio y fondos
+### Subastas, comercio, fondos y construcción
 
-El entrenamiento avanzado enseña cuatro hábitos con la misma red de 20
+El entrenamiento avanzado enseña cinco hábitos con la misma red de 20
 features y 10 acciones (los checkpoints anteriores siguen siendo válidos):
 
 - **Subastas:** cuando un agente decide no comprar, la propiedad se subasta.
@@ -165,8 +168,13 @@ features y 10 acciones (los checkpoints anteriores siguen siendo válidos):
   conserva liquidez.
 - **Gestión de fondos:** si no puede pagar un alquiler o impuesto, el agente
   vende casas e hipoteca propiedades antes de declararse en bancarrota.
-- **Construcción:** se exige un colchón de efectivo antes de construir, y las
-  personalidades premian completar monopolios y mantener liquidez.
+- **Construcción:** se exige un colchón de efectivo antes de construir. La
+  personalidad `Negociador` premia cada casa y hotel, y bonifica desarrollar
+  los colores que completa por intercambio; así los monopolios generan rentas
+  altas y las partidas pueden cerrarse por bancarrota.
+- **Colores completos:** las ofertas de comercio se generan solo para
+  propiedades que le faltan al proponente para completar un grupo, y el socio
+  exige una prima si el trato le entrega un monopolio al otro.
 
 La pestaña de estadísticas muestra subastas ganadas, tratos aceptados,
 monopolios conseguidos por trato y fondos reunidos por agente. También puedes

@@ -59,6 +59,20 @@ def test_select_action_without_mask_returns_valid_range():
         assert 0 <= action < 10
 
 
+def test_select_action_supports_epsilon_exploration():
+    agent = MonopolyAgent(state_size=20, action_size=10)
+    state = np.zeros(20, dtype=np.float32)
+    seen = set()
+    for _ in range(100):
+        action, log_prob = agent.select_action(
+            state, legal_actions=[1, 2], epsilon=1.0)
+        assert action in (1, 2)
+        assert log_prob.shape == (1,)
+        assert torch.isfinite(log_prob).all()
+        seen.add(action)
+    assert seen == {1, 2}
+
+
 def test_get_state_representation_has_expected_size(two_players):
     game, p1, _p2 = two_players
     agent = MonopolyAgent(state_size=20, action_size=10)

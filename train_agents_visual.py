@@ -162,6 +162,7 @@ class VisualTrainingEnvironment:
         self.termination_mode = TERMINATION_TOTAL_MINUS_ONE
         self.skills = normalize_skills()
         self.trade_every = 15
+        self.exploration = 0.0
         self.max_turns = 2000
         self.episode_offset = 0
         self.save_every = 50
@@ -223,6 +224,7 @@ class VisualTrainingEnvironment:
             "save_every": self.save_every,
             "skills": dict(self.skills),
             "trade_every": self.trade_every,
+            "exploration": self.exploration,
             "skill_metrics": {
                 name: dict(metrics)
                 for name, metrics in
@@ -258,7 +260,7 @@ class VisualTrainingEnvironment:
                              max_turns=2000, personalities=None,
                              termination_mode=TERMINATION_TOTAL_MINUS_ONE,
                              resume=True, save_every=25, skills=None,
-                             trade_every=15):
+                             trade_every=15, exploration=0.0):
         self.max_episodes = int(episodes)
         self.max_turns = max_turns or None
         self.personality = personality
@@ -266,6 +268,7 @@ class VisualTrainingEnvironment:
         self.termination_mode = termination_mode
         self.skills = normalize_skills(skills)
         self.trade_every = max(1, int(trade_every or 1))
+        self.exploration = max(0.0, min(1.0, float(exploration or 0.0)))
         self.save_every = max(0, int(save_every))
 
         resume_models = bool(resume and not load_existing)
@@ -327,6 +330,9 @@ class VisualTrainingEnvironment:
             if self.skills.get(key)]
         print("Habilidades: " + (", ".join(active_skills) or "ninguna")
               + f" · trato cada {self.trade_every} turnos")
+        if self.exploration:
+            print(f"Exploracion: {self.exploration:.0%} de acciones "
+                  "legales al azar")
         print("=" * 60)
 
         try:
@@ -340,6 +346,7 @@ class VisualTrainingEnvironment:
                     termination_mode=self.termination_mode,
                     skills=self.skills,
                     trade_every=self.trade_every,
+                    exploration=self.exploration,
                     seed=self.episode_offset + self.episode_count,
                 )
                 self.episode_count += 1
@@ -576,6 +583,9 @@ def main():
                              "con subastas, comercio y fondos.")
     parser.add_argument("--trade-every", type=int, default=15,
                         help="Cada cuantos turnos se intenta un intercambio.")
+    parser.add_argument("--exploration", type=float, default=0.0,
+                        help="Probabilidad (0-1) de probar una accion legal "
+                             "al azar durante el entrenamiento.")
     args = parser.parse_args()
 
     try:
@@ -583,6 +593,7 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
     trade_every = max(1, int(args.trade_every or 1))
+    exploration = max(0.0, min(1.0, float(args.exploration or 0.0)))
 
     personalities = None
     if args.personalities:
@@ -605,6 +616,7 @@ def main():
         save_every=args.save_every,
         skills=skills,
         trade_every=trade_every,
+        exploration=exploration,
     )
     return 0
 

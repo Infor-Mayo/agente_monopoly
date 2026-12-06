@@ -5,6 +5,7 @@ Arquitectura: Policy Gradient (REINFORCE) con LSTM y 20 features de estado
 
 from datetime import datetime
 import os
+import random
 
 import numpy as np
 import torch
@@ -111,8 +112,13 @@ class MonopolyAgent:
 
         return state
 
-    def select_action(self, state, legal_actions=None):
-        """Selecciona una acción. Si se pasan acciones legales, enmascara el resto."""
+    def select_action(self, state, legal_actions=None, epsilon=0.0):
+        """Selecciona una acción. Si se pasan acciones legales, enmascara el resto.
+
+        ``epsilon`` activa exploración epsilon-greedy sobre las acciones
+        legales. Se usa solo durante el entrenamiento para descubrir acciones
+        que la política actual casi nunca elige (por ejemplo, construir).
+        """
         state_tensor = torch.FloatTensor(state).unsqueeze(0)
         probs, self.hidden_state = self.policy_network(
             state_tensor, self.hidden_state)
@@ -120,6 +126,7 @@ class MonopolyAgent:
             self.hidden_state = (self.hidden_state[0].detach(),
                                  self.hidden_state[1].detach())
 
+        legal = []
         if legal_actions is not None:
             legal = sorted(set(int(a) for a in legal_actions
                                if 0 <= int(a) < self.action_size))
@@ -135,6 +142,10 @@ class MonopolyAgent:
                     probs = probs / total
 
         action_probs = torch.distributions.Categorical(probs)
+        if epsilon > 0 and legal and random.random() < epsilon:
+            action = int(random.choice(legal))
+            return action, action_probs.log_prob(torch.tensor([action]))
+
         action = action_probs.sample()
         return action.item(), action_probs.log_prob(action)
 

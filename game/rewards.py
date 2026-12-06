@@ -326,7 +326,7 @@ def _speculator_reward(game, player, controllers):
 
 
 def _negotiator_reward(game, player, controllers):
-    """Personalidad enfocada en subastas, tratos y liquidez."""
+    """Personalidad enfocada en subastas, tratos, liquidez y desarrollo."""
     name = player.name
     net_worth = game.get_net_worth(player)
 
@@ -336,7 +336,19 @@ def _negotiator_reward(game, player, controllers):
             if game.owns_color_group(player, prop.color_group):
                 monopolies.add(prop.color_group)
 
+    houses = sum(prop.houses for prop in player.properties)
+    hotels = sum(1 for prop in player.properties if prop.houses == 5)
+    developed = {
+        prop.color_group for prop in player.properties
+        if prop.houses > 0
+        and prop.color_group not in (None, "none", "railroad", "utility")
+        and game.owns_color_group(player, prop.color_group)
+    }
+
     return (net_worth
             + len(monopolies) * 350
-            + _cash_buffer(game, player, target=400)
+            + houses * 300
+            + hotels * 500
+            + len(developed) * 250
+            + _cash_buffer(game, player, target=600)
             + _skill_bonus(controllers, name))

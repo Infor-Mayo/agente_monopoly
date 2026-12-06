@@ -160,6 +160,18 @@ def test_negotiator_reward_values_auction_wins():
     assert after > before
 
 
+def test_negotiator_reward_values_building_in_a_monopoly():
+    game, red, _blue, controllers = _game()
+    assert game.buy_property(red, 1)
+    assert game.buy_property(red, 3)
+    before = calculate_reward(game, red, controllers, "Negociador")
+
+    assert game.build_house(red, game.get_property_at_position(1))
+    after = calculate_reward(game, red, controllers, "Negociador")
+
+    assert after > before
+
+
 def test_trade_proposer_rotates_by_round_not_by_turn_count():
     game, red, blue, _controllers = _game()
 
