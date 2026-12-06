@@ -149,7 +149,7 @@ PERSONALITIES["Agresivo"] = {
 
 # --- Conservador ---
 PERSONALITIES["Conservador"] = {
-    "description": "Premia acumular efectivo, penaliza deuda e hipotecas; prioriza seguridad",
+    "description": "Premia mantener un colchon de efectivo y evitar hipotecas; compra sin descapitalizarse",
     "reward_fn": "conservative"
 }
 
@@ -167,13 +167,13 @@ PERSONALITIES["Oportunista"] = {
 
 # --- Monopolista ---
 PERSONALITIES["Monopolista"] = {
-    "description": "Premia tener monopolios completos y castiga propiedades fragmentadas",
+    "description": "Premia avanzar hacia grupos de color completos y logra un gran bonus con cada monopolio",
     "reward_fn": "monopolist"
 }
 
 # --- Especulador ---
 PERSONALITIES["Especulador"] = {
-    "description": "Premia hipotecar y deshipotecar, rotacion de propiedades, alto riesgo financiero",
+    "description": "Premia comprar barato, recuperar hipotecas y mantener propiedades activas",
     "reward_fn": "speculator"
 }
 
@@ -195,7 +195,7 @@ def _skill_bonus(controllers, name):
     overpay = controllers.auction_overpay.get(name, 0)
     trades = controllers.trades_accepted.get(name, 0)
     trade_monopolies = controllers.monopolies_via_trade.get(name, 0)
-    return (auctions * 80) - (overpay * 0.5) + (trades * 100) \
+    return (auctions * 80) - overpay + (trades * 100) \
         + (trade_monopolies * 500)
 
 
@@ -203,6 +203,40 @@ def _cash_buffer(game, player, target=300):
     """Premia mantener efectivo cerca del colchon y castiga quedarse seco."""
     return min(player.money, target) * 0.1 \
         - max(0, target - player.money) * 0.5
+
+
+def _color_group_stats(game, player):
+    """Devuelve ``color -> (propiedades del grupo, propiedades propias)``."""
+    stats = {}
+    for prop in game.properties.values():
+        group = prop.color_group
+        if group in (None, "none", "railroad", "utility"):
+            continue
+        total, owned = stats.get(group, (0, 0))
+        stats[group] = (total + 1, owned + (1 if prop.owner is player else 0))
+    return stats
+
+
+def _portfolio_bonus(game, player):
+    """Incentivo comun para adquirir y conservar propiedades.
+
+    Comprar al precio es neutro en patrimonio. Sin esta senal, las
+    personalidades que priorizan efectivo o que castigan grupos incompletos
+    aprenden a no comprar nada, y sin propiedades no pueden comerciar ni
+    construir. El bonus escala con el valor de la cartera y con el avance
+    hacia cada grupo de color.
+    """
+    asset_value = sum(prop.price for prop in player.properties)
+    owned = len(player.properties)
+    progress = 0.0
+    monopolies = 0
+    for total, count in _color_group_stats(game, player).values():
+        if total and count:
+            progress += count / total
+            if count == total:
+                monopolies += 1
+    return (int(asset_value * 0.05) + owned * 20
+            + int(progress * 40) + monopolies * 150)
 
 
 def _development_bonus(game, player):
@@ -243,7 +277,8 @@ def calculate_reward(game, player, controllers, personality="Balanceado"):
         reward = (game.get_net_worth(player)
                   + _skill_bonus(controllers, player.name))
 
-    return reward + _development_bonus(game, player)
+    return (reward + _portfolio_bonus(game, player)
+            + _development_bonus(game, player))
 
 
 def _aggressive_reward(game, player, controllers):
@@ -262,16 +297,16 @@ def _aggressive_reward(game, player, controllers):
 def _conservative_reward(game, player, controllers):
     name = player.name
     net_worth = game.get_net_worth(player)
-    prop_val = sum(p.price for p in player.properties)
     mortgages = controllers.mortgages_done.get(name, 0)
     rent_paid = controllers.rent_paid.get(name, 0)
 
-    cash_bonus = player.money * 0.1
+    # Prefiere liquidez y evita deudas, pero sin castigar tener propiedades:
+    # el castigo por cartera hacia que el agente no comprara nada.
+    cash_bonus = min(player.money, 1000) * 0.05
     mortgage_penalty = -mortgages * 80
     rent_penalty = -rent_paid * 0.3
-    property_penalty = -prop_val * 0.02
     return (net_worth + cash_bonus + mortgage_penalty + rent_penalty
-            + property_penalty + _skill_bonus(controllers, name))
+            + _skill_bonus(controllers, name))
 
 
 def _builder_reward(game, player, controllers):
@@ -304,36 +339,36 @@ def _opportunist_reward(game, player, controllers):
 
 def _monopolist_reward(game, player, controllers):
     net_worth = game.get_net_worth(player)
-
+    progress = 0.0
     monopolies = 0
-    fragmented = 0
-    color_seen = set()
-    for prop in player.properties:
-        if prop.color_group != "none" and prop.color_group not in ("railroad", "utility"):
-            if prop.color_group not in color_seen:
-                color_seen.add(prop.color_group)
-                if game.owns_color_group(player, prop.color_group):
-                    monopolies += 1
-                else:
-                    for p2 in player.properties:
-                        if p2.color_group == prop.color_group:
-                            fragmented += 1
-                            break
+    for total, owned in _color_group_stats(game, player).values():
+        if not total or not owned:
+            continue
+        progress += owned / total
+        if owned == total:
+            monopolies += 1
 
+    # Sin castigo por grupos incompletos: en una mesa de 8 jugadores ese
+    # castigo ensenaba a no comprar. En su lugar premia el avance de grupo.
     monopoly_bonus = monopolies * 500
-    fragmented_penalty = -fragmented * 100
-    return (net_worth + monopoly_bonus + fragmented_penalty
+    progress_bonus = int(progress * 80)
+    return (net_worth + monopoly_bonus + progress_bonus
             + _skill_bonus(controllers, player.name))
 
 
 def _speculator_reward(game, player, controllers):
     name = player.name
     net_worth = game.get_net_worth(player)
-    mortgages = controllers.mortgages_done.get(name, 0)
     unmortgages = controllers.unmortgages_done.get(name, 0)
+    active_props = sum(1 for prop in player.properties
+                       if not prop.mortgaged)
 
-    flip_bonus = (mortgages + unmortgages) * 75
-    return (net_worth + flip_bonus + _skill_bonus(controllers, player.name))
+    # Hipotecar era una recompensa gratis y el agente hipotecaba todo:
+    # perdia rentas y quebraba. Ahora premia recuperar hipotecas y mantener
+    # la cartera produciendo, no endeudarse por si solo.
+    flip_bonus = unmortgages * 75 + active_props * 10
+    return (net_worth + flip_bonus
+            + _skill_bonus(controllers, player.name))
 
 
 def _negotiator_reward(game, player, controllers):

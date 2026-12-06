@@ -187,6 +187,46 @@ def test_every_personality_rewards_building():
         assert after > before, personality
 
 
+def test_every_personality_rewards_buying_a_property():
+    from game.rewards import PERSONALITIES
+
+    for personality in PERSONALITIES:
+        game, red, _blue, controllers = _game()
+        before = calculate_reward(game, red, controllers, personality)
+
+        assert game.buy_property(red, 1)
+        after = calculate_reward(game, red, controllers, personality)
+
+        assert after > before, personality
+
+
+def test_every_personality_rewards_completing_a_color_group():
+    from game.rewards import PERSONALITIES
+
+    for personality in PERSONALITIES:
+        game, red, _blue, controllers = _game()
+        assert game.buy_property(red, 1)
+        before = calculate_reward(game, red, controllers, personality)
+
+        assert game.buy_property(red, 3)
+        after = calculate_reward(game, red, controllers, personality)
+
+        assert after > before, personality
+
+
+def test_speculator_does_not_get_free_reward_for_mortgaging():
+    game, red, _blue, controllers = _game()
+    assert game.buy_property(red, 1)
+    before = calculate_reward(game, red, controllers, "Especulador")
+
+    prop = game.get_property_at_position(1)
+    assert game.mortgage_property(red, prop)
+    controllers.record_mortgage(red.name)
+    after = calculate_reward(game, red, controllers, "Especulador")
+
+    assert after == before - 10  # pierde el bonus por mantenerla activa
+
+
 def test_trade_proposer_rotates_by_round_not_by_turn_count():
     game, red, blue, _controllers = _game()
 
