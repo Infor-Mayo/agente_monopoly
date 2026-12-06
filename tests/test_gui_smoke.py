@@ -463,6 +463,43 @@ def test_training_config_dialog_returns_turn_limit(gui, monkeypatch):
     assert result[8]["trading"] is True
     assert result[8]["fund_management"] is True
     assert result[8]["trade_every"] == 15
+    assert result[9] == 100
+    assert result[10] == 0.0
+
+
+def test_training_config_dialog_reads_advanced_options(gui, monkeypatch):
+    import customtkinter as ctk
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def entry_for(dialog, label_text):
+        label = next(
+            widget for widget in walk(dialog)
+            if isinstance(widget, ctk.CTkLabel)
+            and widget.cget("text") == label_text)
+        return next(
+            widget for widget in walk(label.master)
+            if isinstance(widget, ctk.CTkEntry))
+
+    def fake_wait(dialog):
+        for label, value in (("Autoguardado cada", 25),
+                             ("Exploracion al azar", 5)):
+            entry = entry_for(dialog, label)
+            entry._textvariable.set(value)
+        button = next(
+            widget for widget in walk(dialog)
+            if isinstance(widget, ctk.CTkButton)
+            and widget.cget("text") == "INICIAR")
+        button.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    result = gui._ask_episodes_dialog(None)
+
+    assert result[9] == 25
+    assert result[10] == 0.05
 
 
 def test_training_config_dialog_supports_per_agent_personalities(

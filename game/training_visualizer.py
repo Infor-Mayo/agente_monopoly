@@ -79,6 +79,7 @@ class TrainingVisualizer:
         self.termination_mode = TERMINATION_TOTAL_MINUS_ONE
         self.skills = normalize_skills()
         self.trade_every = 15
+        self.exploration = 0.0
         self.skills_vars = {}
         self.controllers = RewardControllers()
 
@@ -237,6 +238,38 @@ class TrainingVisualizer:
             border_color=BTN_GREEN).pack(side="left", padx=(0, 4))
         ctk.CTkLabel(
             skills_row, text="turnos",
+            font=ctk.CTkFont(size=10),
+            text_color=TEXT_DIM).pack(side="left", padx=(0, 4))
+
+        advanced_row = ctk.CTkFrame(
+            config_frame, fg_color=BG_MID, corner_radius=6)
+        advanced_row.pack(pady=3, padx=10, fill="x")
+        ctk.CTkLabel(
+            advanced_row, text="Autoguardado:",
+            font=ctk.CTkFont(size=10),
+            text_color=TEXT_DIM).pack(side="left", padx=(8, 2))
+        self.save_every_var = tk.IntVar(value=self.save_every)
+        ctk.CTkEntry(
+            advanced_row, textvariable=self.save_every_var,
+            font=ctk.CTkFont(size=10), width=42,
+            fg_color=BG_DARKER,
+            border_color=BTN_GREEN).pack(side="left", padx=(0, 2))
+        ctk.CTkLabel(
+            advanced_row, text="episodios",
+            font=ctk.CTkFont(size=10),
+            text_color=TEXT_DIM).pack(side="left", padx=(0, 6))
+        ctk.CTkLabel(
+            advanced_row, text="Exploracion:",
+            font=ctk.CTkFont(size=10),
+            text_color=TEXT_DIM).pack(side="left", padx=(6, 2))
+        self.exploration_var = tk.IntVar(value=0)
+        ctk.CTkEntry(
+            advanced_row, textvariable=self.exploration_var,
+            font=ctk.CTkFont(size=10), width=38,
+            fg_color=BG_DARKER,
+            border_color=BTN_GREEN).pack(side="left", padx=(0, 2))
+        ctk.CTkLabel(
+            advanced_row, text="% (0 = ninguna)",
             font=ctk.CTkFont(size=10),
             text_color=TEXT_DIM).pack(side="left", padx=(0, 4))
 
@@ -494,6 +527,7 @@ class TrainingVisualizer:
             'save_every': self.save_every,
             'skills': dict(self.skills),
             'trade_every': self.trade_every,
+            'exploration': self.exploration,
             'skill_metrics': {
                 name: dict(metrics)
                 for name, metrics in
@@ -571,6 +605,9 @@ class TrainingVisualizer:
         self.skills = normalize_skills({
             key: var.get() for key, var in self.skills_vars.items()})
         self.trade_every = max(1, int(self.trade_every_var.get() or 1))
+        self.save_every = max(0, int(self.save_every_var.get() or 0))
+        self.exploration = max(
+            0.0, min(1.0, float(self.exploration_var.get() or 0) / 100.0))
         colors = list(COLOR_TO_NAME.keys())
         requested_names = [
             f"Agente_{COLOR_TO_NAME[color]}"
@@ -790,6 +827,7 @@ class TrainingVisualizer:
             termination_mode=self.termination_mode,
             skills=self.skills,
             trade_every=self.trade_every,
+            exploration=self.exploration,
             seed=self._total_episodes(),
         )
         return result
@@ -1123,7 +1161,8 @@ class TrainingVisualizer:
                                      load_existing=False, max_turns=2000,
                                      personalities=None,
                                      termination_mode=TERMINATION_TOTAL_MINUS_ONE,
-                                     skills=None, trade_every=15):
+                                     skills=None, trade_every=15,
+                                     save_every=100, exploration=0.0):
         if self.training_running or (self.training_thread is not None
                                      and self.training_thread.is_alive()):
             return False
@@ -1132,6 +1171,8 @@ class TrainingVisualizer:
         self.termination_mode = termination_mode
         self.skills = normalize_skills(skills)
         self.trade_every = max(1, int(trade_every or 1))
+        self.save_every = max(0, int(save_every or 0))
+        self.exploration = max(0.0, min(1.0, float(exploration or 0.0)))
         self.max_episodes = episodes
         self.max_turns = max_turns or None
         self.training_paused = False
