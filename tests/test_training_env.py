@@ -151,6 +151,29 @@ def test_training_episode_accepts_unlimited_turns_with_stop_check():
     assert result["turns"] > 0
 
 
+def test_safe_build_requires_cash_buffer_after_building():
+    from game.training_env import _safe_build_available
+
+    game = MonopolyGame()
+    red = Player(name="Agente_Rojo", color="red", is_rl_agent=True)
+    game.players = [red]
+    game.game_started = True
+    assert game.buy_property(red, 1)
+    assert game.buy_property(red, 3)
+
+    red.money = 500
+    assert _safe_build_available(game, red)
+    red.money = 130
+    assert not _safe_build_available(game, red)
+
+
+def test_training_episode_accepts_build_exploration():
+    result = run_training_episode(
+        _agents(), max_turns=30, seed=7, build_exploration=0.5,
+        update_every=5)
+    assert result["turns"] > 0
+
+
 def test_mortgage_interest_is_paid_when_unmortgaging():
     from game.engine import MonopolyGame
     from game.rewards import calculate_reward

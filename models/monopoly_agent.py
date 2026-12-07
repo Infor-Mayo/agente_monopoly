@@ -53,10 +53,27 @@ class MonopolyAgent:
         self.rewards_history = []
         self.loss_history = []
         self.hidden_state = None
+        # Prior opcional para las acciones principales (comprar/construir).
+        # No se aplica en subastas ni tratos, que usan la misma red con
+        # otro significado para los indices.
+        self.action_prior = np.zeros(self.action_size, dtype=np.float32)
 
     def reset_episode(self):
         self.hidden_state = None
         self.memory = []
+
+    def set_action_prior(self, buy=0.0, build=0.0):
+        """Fija el prior de las acciones principales.
+
+        Los indices 0 y 2 son comprar y construir en el espacio principal;
+        no se aplican a subastas ni tratos, que reutilizan la misma salida
+        con otro significado.
+        """
+        self.action_prior = np.zeros(self.action_size, dtype=np.float32)
+        if self.action_size > 0:
+            self.action_prior[0] = float(buy)
+        if self.action_size > 2:
+            self.action_prior[2] = float(build)
 
     def get_state_representation(self, game, player):
         p = player
@@ -112,12 +129,17 @@ class MonopolyAgent:
 
         return state
 
-    def select_action(self, state, legal_actions=None, epsilon=0.0):
+    def select_action(self, state, legal_actions=None, epsilon=0.0,
+                      forced_action=None, action_prior=None):
         """Selecciona una acción. Si se pasan acciones legales, enmascara el resto.
 
         ``epsilon`` activa exploración epsilon-greedy sobre las acciones
-        legales. Se usa solo durante el entrenamiento para descubrir acciones
-        que la política actual casi nunca elige (por ejemplo, construir).
+        legales. ``forced_action`` permite exploración dirigida: si la acción
+        es legal, se elige aunque la política apenas la considere (por ejemplo,
+        construir). Se usa solo durante el entrenamiento. ``action_prior``
+        suma el prior en los logits antes de enmascarar; se usa para reforzar
+        acciones dominantes como comprar o construir sin afectar a las
+        decisiones de subasta o trato.
         """
         state_tensor = torch.FloatTensor(state).unsqueeze(0)
         probs, self.hidden_state = self.policy_network(
@@ -125,6 +147,12 @@ class MonopolyAgent:
         if isinstance(self.hidden_state, tuple):
             self.hidden_state = (self.hidden_state[0].detach(),
                                  self.hidden_state[1].detach())
+
+        if action_prior is not None:
+            prior = torch.as_tensor(action_prior, dtype=probs.dtype)
+            if prior.numel() == self.action_size:
+                probs = probs * torch.exp(prior).unsqueeze(0)
+                probs = probs / probs.sum()
 
         legal = []
         if legal_actions is not None:
@@ -142,6 +170,13 @@ class MonopolyAgent:
                     probs = probs / total
 
         action_probs = torch.distributions.Categorical(probs)
+        if forced_action is not None:
+            forced = int(forced_action)
+            allowed = legal if legal_actions is not None else list(
+                range(self.action_size))
+            if forced in allowed:
+                return forced, action_probs.log_prob(
+                    torch.tensor([forced]))
         if epsilon > 0 and legal and random.random() < epsilon:
             action = int(random.choice(legal))
             return action, action_probs.log_prob(torch.tensor([action]))
@@ -192,6 +227,7 @@ class MonopolyAgent:
             'state_size': self.state_size,
             'action_size': self.action_size,
             'created_at': datetime.now().isoformat(timespec='seconds'),
+            'action_prior': self.action_prior.tolist(),
         }
         checkpoint.update(metadata)
         torch.save(checkpoint, filepath)
@@ -245,6 +281,14 @@ class MonopolyAgent:
             self.gamma = checkpoint['gamma']
         if 'lr' in checkpoint:
             self.lr = checkpoint['lr']
+        prior = checkpoint.get('action_prior')
+        if prior is not None:
+            try:
+                values = np.asarray(prior, dtype=np.float32).reshape(-1)
+                if values.size == self.action_size:
+                    self.action_prior = values
+            except (TypeError, ValueError):
+                pass
         return True
 
 

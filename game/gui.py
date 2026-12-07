@@ -1030,7 +1030,9 @@ class MonopolyGUI:
             return
         try:
             state = model.get_state_representation(self.game, player)
-            action, _ = model.select_action(state, legal)
+            action, _ = model.select_action(
+                state, legal,
+                action_prior=getattr(model, "action_prior", None))
             success, description = apply_action(self.game, player, action)
             if success:
                 self.append_training_log(f"{player.name}: {description}")
@@ -1427,7 +1429,9 @@ class MonopolyGUI:
             if model is not None:
                 try:
                     state = model.get_state_representation(self.game, player)
-                    action, _ = model.select_action(state, legal)
+                    action, _ = model.select_action(
+                        state, legal,
+                        action_prior=getattr(model, "action_prior", None))
                     should_buy = (normalize_action(action) == ACTION_BUY
                                   and ACTION_BUY in legal)
                 except Exception as exc:

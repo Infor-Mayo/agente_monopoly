@@ -254,7 +254,9 @@ def _development_bonus(game, player):
         and prop.color_group not in (None, "none", "railroad", "utility")
         and game.owns_color_group(player, prop.color_group)
     }
-    return houses * 100 + hotels * 150 + len(developed) * 100
+    # El bono debe cubrir la casa mas cara ($200) para que ninguna
+    # personalidad aprenda a construir solo en grupos baratos.
+    return houses * 250 + hotels * 400 + len(developed) * 200
 
 
 def calculate_reward(game, player, controllers, personality="Balanceado"):
@@ -299,13 +301,20 @@ def _conservative_reward(game, player, controllers):
     net_worth = game.get_net_worth(player)
     mortgages = controllers.mortgages_done.get(name, 0)
     rent_paid = controllers.rent_paid.get(name, 0)
+    rent_in = controllers.rent_collected.get(name, 0)
+    houses_sold = controllers.houses_sold.get(name, 0)
 
     # Prefiere liquidez y evita deudas, pero sin castigar tener propiedades:
     # el castigo por cartera hacia que el agente no comprara nada.
     cash_bonus = min(player.money, 1000) * 0.05
     mortgage_penalty = -mortgages * 80
     rent_penalty = -rent_paid * 0.3
+    # Mantener las casas produce rentas; venderlas para pagar alquileres
+    # dejaba a Rosa sin desarrollo. Un castigo pequeno evita ese ciclo.
+    sale_penalty = -houses_sold * 75
+    rent_bonus = rent_in * 0.15
     return (net_worth + cash_bonus + mortgage_penalty + rent_penalty
+            + sale_penalty + rent_bonus
             + _skill_bonus(controllers, name))
 
 

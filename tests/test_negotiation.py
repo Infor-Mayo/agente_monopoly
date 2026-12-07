@@ -214,6 +214,41 @@ def test_every_personality_rewards_completing_a_color_group():
         assert after > before, personality
 
 
+def test_every_personality_rewards_building_an_expensive_house():
+    from game.rewards import PERSONALITIES
+
+    for personality in PERSONALITIES:
+        game, red, _blue, controllers = _game()
+        assert game.buy_property(red, 37)
+        assert game.buy_property(red, 39)
+        before = calculate_reward(game, red, controllers, personality)
+
+        assert game.build_house(red, game.get_property_at_position(37))
+        after = calculate_reward(game, red, controllers, personality)
+
+        assert after > before, personality
+
+
+def test_conservative_penalizes_selling_houses():
+    game, red, _blue, controllers = _game()
+    before = calculate_reward(game, red, controllers, "Conservador")
+
+    controllers.record_sell_house(red.name)
+    after = calculate_reward(game, red, controllers, "Conservador")
+
+    assert after == before - 75
+
+
+def test_conservative_values_collecting_rent():
+    game, red, _blue, controllers = _game()
+    before = calculate_reward(game, red, controllers, "Conservador")
+
+    controllers.record_rent_collected(red.name, 200)
+    after = calculate_reward(game, red, controllers, "Conservador")
+
+    assert after == before + 30
+
+
 def test_speculator_does_not_get_free_reward_for_mortgaging():
     game, red, _blue, controllers = _game()
     assert game.buy_property(red, 1)

@@ -44,6 +44,21 @@ TERMINATION_LABELS = {
 PERSONALITY_NAMES = tuple(PERSONALITIES.keys())
 
 
+def _safe_build_available(game, player, buffer=100):
+    """Indica si construir deja al agente con colchon suficiente.
+
+    La exploracion dirigida solo debe forzar construcciones seguras: si
+    fuerza una casa que deja al agente sin efectivo, la siguiente renta lo
+    lleva a la quiebra y la politica aprende que construir es malo.
+    """
+    reserve = cash_reserve(player)
+    for prop in player.properties:
+        if (game.can_build_house(player, prop)
+                and player.money - prop.house_cost >= reserve + buffer):
+            return True
+    return False
+
+
 def _agent_personality(agents, name, default="Balanceado"):
     """Personalidad configurada para un agente concreto."""
     info = agents.get(name) or {}
@@ -287,7 +302,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                          stop_check=None, pause_check=None,
                          turn_callback=None, seed=None,
                          termination_mode=TERMINATION_TOTAL_MINUS_ONE,
-                         skills=None, trade_every=15, exploration=0.0):
+                         skills=None, trade_every=15, exploration=0.0,
+                         build_exploration=0.0, update_every=10):
     """Ejecuta un episodio completo y devuelve estadísticas.
 
     ``agents`` es un dict ``name -> {'agent': MonopolyAgent, 'color': str,
@@ -304,11 +320,19 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
     gestión de fondos. ``trade_every`` indica cada cuántos turnos se intenta
     un intercambio. ``exploration`` prueba acciones legales al azar con esa
     probabilidad para descubrir conductas nuevas (por ejemplo, construir).
+    ``build_exploration`` fuerza construir cuando es legal con esa
+    probabilidad; al ser una acción poco frecuente, la exploración uniforme
+    apenas la muestrea y la política no aprende su valor. ``update_every``
+    controla cada cuántas decisiones se actualiza la política; un horizonte
+    mayor permite que construir reciba el crédito de los alquileres futuros.
     """
     termination_mode = _normalize_termination(termination_mode)
     skills = normalize_skills(skills)
     trade_every = max(1, int(trade_every or 1))
     exploration = max(0.0, min(1.0, float(exploration or 0.0)))
+    build_exploration = max(
+        0.0, min(1.0, float(build_exploration or 0.0)))
+    update_every = max(1, int(update_every or 1))
     if seed is not None:
         random.seed(seed)
 
@@ -385,7 +409,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 agent_rewards.get(player.name, 0.0) + reward)
             agent.store_transition(
                 decision["state"], decision["log_prob"], reward)
-            if len(agent.memory) >= 10:
+            if len(agent.memory) >= update_every:
                 agent.update_policy()
                 if agent.loss_history:
                     losses.append(agent.loss_history[-1])
@@ -513,8 +537,19 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 agent = info["agent"]
                 state = agent.get_state_representation(game, player)
                 legal_actions = get_legal_actions(game, player)
+                forced_action = None
+                if (build_exploration > 0
+                        and ACTION_BUILD in legal_actions
+                        and _safe_build_available(game, player)
+                        and random.random() < build_exploration):
+                    forced_action = ACTION_BUILD
+                prior = getattr(agent, "action_prior", None)
+                prior_kwargs = {}
+                if prior is not None:
+                    prior_kwargs["action_prior"] = prior
                 action, log_prob = agent.select_action(
-                    state, legal_actions, epsilon=exploration)
+                    state, legal_actions, epsilon=exploration,
+                    forced_action=forced_action, **prior_kwargs)
                 min_reserve = (cash_reserve(player)
                                if skills["fund_management"] else 0)
                 success, description = apply_action(
@@ -535,7 +570,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 agent.store_transition(state, log_prob, reward)
                 # Actualizar por agente: el contador global impedía que los
                 # jugadores de los turnos impares aprendieran en partidas de 2.
-                if len(agent.memory) >= 10:
+                if len(agent.memory) >= update_every:
                     agent.update_policy()
                     if agent.loss_history:
                         losses.append(agent.loss_history[-1])
