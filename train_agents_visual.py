@@ -163,6 +163,7 @@ class VisualTrainingEnvironment:
         self.skills = normalize_skills()
         self.trade_every = 15
         self.exploration = 0.0
+        self.build_exploration = 0.0
         self.max_turns = 2000
         self.episode_offset = 0
         self.save_every = 50
@@ -225,6 +226,7 @@ class VisualTrainingEnvironment:
             "skills": dict(self.skills),
             "trade_every": self.trade_every,
             "exploration": self.exploration,
+            "build_exploration": self.build_exploration,
             "skill_metrics": {
                 name: dict(metrics)
                 for name, metrics in
@@ -260,7 +262,8 @@ class VisualTrainingEnvironment:
                              max_turns=2000, personalities=None,
                              termination_mode=TERMINATION_TOTAL_MINUS_ONE,
                              resume=True, save_every=25, skills=None,
-                             trade_every=15, exploration=0.0):
+                             trade_every=15, exploration=0.0,
+                             build_exploration=0.0):
         self.max_episodes = int(episodes)
         self.max_turns = max_turns or None
         self.personality = personality
@@ -269,6 +272,8 @@ class VisualTrainingEnvironment:
         self.skills = normalize_skills(skills)
         self.trade_every = max(1, int(trade_every or 1))
         self.exploration = max(0.0, min(1.0, float(exploration or 0.0)))
+        self.build_exploration = max(
+            0.0, min(1.0, float(build_exploration or 0.0)))
         self.save_every = max(0, int(save_every))
 
         resume_models = bool(resume and not load_existing)
@@ -341,6 +346,9 @@ class VisualTrainingEnvironment:
         if self.exploration:
             print(f"Exploracion: {self.exploration:.0%} de acciones "
                   "legales al azar")
+        if self.build_exploration:
+            print(f"Exploracion de construccion: "
+                  f"{self.build_exploration:.0%} de turnos legales")
         print("=" * 60)
 
         try:
@@ -355,6 +363,7 @@ class VisualTrainingEnvironment:
                     skills=self.skills,
                     trade_every=self.trade_every,
                     exploration=self.exploration,
+                    build_exploration=self.build_exploration,
                     seed=self.episode_offset + self.episode_count,
                 )
                 self.episode_count += 1
@@ -594,6 +603,9 @@ def main():
     parser.add_argument("--exploration", type=float, default=0.0,
                         help="Probabilidad (0-1) de probar una accion legal "
                              "al azar durante el entrenamiento.")
+    parser.add_argument("--build-exploration", type=float, default=0.0,
+                        help="Probabilidad (0-1) de forzar construir cuando "
+                             "es legal; acelera el aprendizaje de casas.")
     args = parser.parse_args()
 
     try:
@@ -602,6 +614,8 @@ def main():
         parser.error(str(exc))
     trade_every = max(1, int(args.trade_every or 1))
     exploration = max(0.0, min(1.0, float(args.exploration or 0.0)))
+    build_exploration = max(
+        0.0, min(1.0, float(args.build_exploration or 0.0)))
 
     personalities = None
     if args.personalities:
@@ -625,6 +639,7 @@ def main():
         skills=skills,
         trade_every=trade_every,
         exploration=exploration,
+        build_exploration=build_exploration,
     )
     return 0
 

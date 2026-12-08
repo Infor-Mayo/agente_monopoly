@@ -153,6 +153,10 @@ venv\Scripts\python.exe train_agents_visual.py --agents 2 ^
 - `--exploration 0.05` prueba un 5 % de acciones legales al azar durante el
   entrenamiento. Sirve para que un agente descubra conductas que su política
   actual casi nunca elige, como construir; en evaluación se usa `0`.
+- `--build-exploration 0.15` fuerza construir cuando es legal con esa
+  probabilidad. Acelera la recogida de datos de casas y alquileres; esas
+  transiciones se usan para la cabeza de valor, no para la pérdida de política
+  porque la acción no la eligió la política.
 - Cada sesión guarda checkpoints en `agents/`, con la personalidad de cada
   agente en el nombre y en el índice. El estado de la sesión se guarda en
   `agents/training_state.json` (incluye habilidades y métricas de negociación).

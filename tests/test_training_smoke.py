@@ -202,6 +202,46 @@ def test_console_trainer_resumes_from_latest_state(monkeypatch, tmp_path):
         "Agente_Rojo_ep6_")
 
 
+def test_console_trainer_passes_build_exploration(monkeypatch, tmp_path):
+    import train_agents_visual as trainer_module
+
+    captured = {}
+    saved_states = []
+
+    def fake_episode(agents, **kwargs):
+        captured.update(kwargs)
+        return {
+            "winner": "Agente_Rojo",
+            "rewards": [1.0, 0.5],
+            "losses": [],
+            "agent_rewards": {"Agente_Rojo": 1.0, "Agente_Azul": 0.5},
+            "net_worths": {"Agente_Rojo": 1600, "Agente_Azul": 1400},
+            "strategies": {"Agente_Rojo": "expansion"},
+            "action_counts": {"Agente_Rojo": {"construir": 1}},
+            "termination_reason": "victoria",
+        }
+
+    monkeypatch.setattr(trainer_module, "run_training_episode", fake_episode)
+    monkeypatch.setattr(trainer_module, "ensure_model_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        trainer_module, "load_training_state", lambda *a, **k: {})
+    monkeypatch.setattr(
+        trainer_module, "load_latest_agent_for_color",
+        lambda *a, **k: (MonopolyAgent(), tmp_path / "fake.pth"))
+    monkeypatch.setattr(
+        trainer_module, "save_training_state",
+        lambda data, *a, **k: saved_states.append(dict(data)))
+
+    trainer = trainer_module.VisualTrainingEnvironment()
+    monkeypatch.setattr(trainer, "save_trained_models", lambda *a, **k: [])
+    trainer.run_training_session(
+        episodes=1, num_agents=2, max_turns=10,
+        resume=True, save_every=0, build_exploration=0.3)
+
+    assert captured["build_exploration"] == pytest.approx(0.3)
+    assert saved_states[-1]["build_exploration"] == pytest.approx(0.3)
+
+
 def test_console_trainer_restarts_without_rich_checkpoints(
         monkeypatch, tmp_path):
     import train_agents_visual as trainer_module

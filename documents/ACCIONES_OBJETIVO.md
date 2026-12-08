@@ -85,6 +85,8 @@ La ruta `+2` describe una candidata. Los 16 valores son:
 - [x] Pruebas de fallback y mascara efectiva.
 - [x] Validacion final: `pytest`, `pyflakes` y smoke de entrenamiento.
 - [x] Commit de la fase 1.
+- [x] Conectar `--build-exploration` al entrenador por consola.
+- [x] Smoke de 2 agentes (20 episodios) con checkpoints v4.
 - [ ] Entrenamiento de los 8 agentes y evaluacion.
 
 ## 6. Verificacion
@@ -112,3 +114,30 @@ Criterios de aceptacion:
    y `Negociador`.
 4. Evaluacion con `exploration=0`: win rate, patrimonio, bancarrotas,
    monopolios, casas, subastas, tratos y uso de cada accion con objetivo.
+
+## 8. Resultado del smoke
+
+Comando ejecutado:
+
+```bat
+python train_agents_visual.py --fresh --episodes 20 --agents 2 ^
+  --personalities "Constructor,Monopolista" --skills todas ^
+  --exploration 0.1 --build-exploration 0.3 --max-turns 300 --save-every 10
+```
+
+Resultado:
+
+- 20 episodios, 18 victorias y 2 cierres por limite de turnos.
+- Checkpoints `lstm_ppo_v4` con `state_size=80` y `target_hidden=128`.
+- `training_state.json` guarda `build_exploration: 0.3`.
+- Evaluacion posterior de 3 episodios con `exploration=0`:
+
+| Agente | Comprar | Construir | Hipotecar | Deshipotecar | Vender casa |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Agente_Rojo | 3 | 33 | 149 | 145 | 3 |
+| Agente_Azul | 59 | 67 | 59 | 10 | 43 |
+
+Los dos agentes usaron las cuatro acciones con objetivo. El Rojo se apoyo en
+hipotecas y deshipotecas; el Azul construyo y vendio casas para financiarse.
+Con solo 20 episodios no se puede hablar de convergencia, pero el flujo de
+aprendizaje y la cabeza de objetivos quedan verificados de extremo a extremo.
