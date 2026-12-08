@@ -82,6 +82,36 @@ def test_episode_forwards_exploration(monkeypatch, tmp_path):
     assert captured["exploration"] == 0.05
 
 
+def test_episode_forwards_build_exploration(monkeypatch, tmp_path):
+    import game.training_visualizer as visualizer
+
+    trainer = _trainer(monkeypatch, tmp_path)
+    trainer.build_exploration = 0.25
+    captured = {}
+
+    def fake_run(agents, **kwargs):
+        captured.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(visualizer, "run_training_episode", fake_run)
+    assert trainer._run_episode() == {}
+    assert captured["build_exploration"] == pytest.approx(0.25)
+
+
+def test_saved_state_includes_build_exploration(monkeypatch, tmp_path):
+    import game.training_visualizer as visualizer
+
+    trainer = _trainer(monkeypatch, tmp_path)
+    trainer.build_exploration = 0.3
+    captured = {}
+    monkeypatch.setattr(
+        visualizer, "save_training_state",
+        lambda data, *args, **kwargs: captured.update(data))
+
+    trainer._save_state()
+    assert captured["build_exploration"] == pytest.approx(0.3)
+
+
 def test_stop_training_without_window_does_not_raise(monkeypatch, tmp_path):
     trainer = _trainer(monkeypatch, tmp_path)
     trainer.training_running = True

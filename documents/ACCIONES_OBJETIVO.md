@@ -87,7 +87,8 @@ La ruta `+2` describe una candidata. Los 16 valores son:
 - [x] Commit de la fase 1.
 - [x] Conectar `--build-exploration` al entrenador por consola.
 - [x] Smoke de 2 agentes (20 episodios) con checkpoints v4.
-- [ ] Entrenamiento de los 8 agentes y evaluacion.
+- [x] Exploracion de construccion en la UI y arranque automatico del tablero.
+- [ ] Entrenamiento largo de los 10 agentes y evaluacion.
 
 ## 6. Verificacion
 
@@ -141,3 +142,19 @@ Los dos agentes usaron las cuatro acciones con objetivo. El Rojo se apoyo en
 hipotecas y deshipotecas; el Azul construyo y vendio casas para financiarse.
 Con solo 20 episodios no se puede hablar de convergencia, pero el flujo de
 aprendizaje y la cabeza de objetivos quedan verificados de extremo a extremo.
+
+## 9. Lanzamiento en la UI
+
+La ventana de entrenamiento y el dialogo del tablero incluyen la exploracion de
+construccion. Para abrir el tablero y arrancar sin menus:
+
+```bat
+python launch_training.py --auto --episodes 2000 --agents 10 ^
+  --max-turns 1000 --exploration 0.05 --build-exploration 0.15 ^
+  --save-every 50
+```
+
+`--auto` crea los 10 agentes, activa subastas, comercio y gestion de fondos y
+asigna las personalidades de `--personalities` en orden de color. El
+entrenamiento corre en el tablero principal con una ventana de progreso y
+guarda checkpoints v4 cada 50 episodios.

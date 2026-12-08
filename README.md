@@ -95,11 +95,23 @@ Elige **Entrenamiento Visual** para ver la partida en el tablero principal, o
 
 La ventana visual permite elegir de 2 a 10 agentes, una personalidad por
 agente, episodios, límite de turnos, fin de episodio, subastas/comercio/fondos,
-frecuencia de tratos, autoguardado y exploración. Para entrenar negociación se
-recomiendan 2 agentes: las subastas y los tratos 1 contra 1 son más claros y
-los episodios avanzan más rápido. Con 4 o más se entrena una mesa completa.
-En la ventana visual el autoguardado es cada 100 episodios por defecto; en
-consola, cada 25.
+frecuencia de tratos, autoguardado, exploración y exploración de construcción.
+Para entrenar negociación se recomiendan 2 agentes: las subastas y los tratos
+1 contra 1 son más claros y los episodios avanzan más rápido. Con 4 o más se
+entrena una mesa completa. En la ventana visual el autoguardado es cada 100
+episodios por defecto; en consola, cada 25.
+
+También se puede abrir el tablero y empezar sin pasar por el menú:
+
+```bat
+venv\Scripts\python.exe launch_training.py --auto --episodes 2000 --agents 10 ^
+  --max-turns 1000 --exploration 0.05 --build-exploration 0.15 ^
+  --save-every 50
+```
+
+`--auto` usa las tres habilidades, 15 turnos entre tratos y la lista de
+personalidades indicada en `--personalities`. El tablero muestra las partidas
+en vivo y la ventana de progreso resume el aprendizaje por agente.
 
 ### Consola
 

@@ -3099,7 +3099,8 @@ class MonopolyGUI:
             (episodes, speed, num_agents, personality, load_existing,
              max_turns, personalities,
              termination_mode, skills, save_every,
-             exploration) = self._ask_episodes_dialog(trainer)
+             exploration, build_exploration) = self._ask_episodes_dialog(
+                 trainer)
             if episodes is not None:
                 self.training_visualization_enabled = True
                 trainer.main_board_visualization = True
@@ -3111,7 +3112,8 @@ class MonopolyGUI:
                     skills=skills,
                     trade_every=(skills or {}).get("trade_every", 15),
                     save_every=save_every,
-                    exploration=exploration)
+                    exploration=exploration,
+                    build_exploration=build_exploration)
                 if started:
                     trainer.create_stats_window()
                     self._add_training_pause_button(trainer)
@@ -3454,10 +3456,30 @@ class MonopolyGUI:
                      font=ctk.CTkFont(size=10), text_color=TEXT_DIM).pack(
                          side="left")
 
+        build_exploration_row = ctk.CTkFrame(
+            advanced_frame, fg_color=BG_MID)
+        build_exploration_row.pack(fill="x", padx=10, pady=(2, 6))
+        ctk.CTkLabel(
+            build_exploration_row, text="Exploracion construccion",
+            font=ctk.CTkFont(size=10), text_color=TEXT_DIM).pack(
+                side="left")
+        build_exploration_var = tk.IntVar(value=0)
+        ctk.CTkEntry(
+            build_exploration_row, textvariable=build_exploration_var,
+            width=50, font=ctk.CTkFont(size=10),
+            fg_color=BG_DARK, text_color=TEXT,
+            border_color=ACCENT).pack(side="left", padx=4)
+        ctk.CTkLabel(
+            build_exploration_row, text="% (0 = sin forzar casas)",
+            font=ctk.CTkFont(size=10), text_color=TEXT_DIM).pack(
+                side="left")
+
         ctk.CTkLabel(
             scroll_frame,
             text="La exploracion prueba acciones legales al azar para "
-                 "descubrir conductas nuevas, como construir.",
+                 "descubrir conductas nuevas. La exploracion de construccion "
+                 "fuerza construir cuando es legal para acelerar el "
+                 "aprendizaje de casas y alquileres.",
             font=ctk.CTkFont(size=9), text_color=TEXT_DIM,
             justify="left", wraplength=350).pack(pady=(0, 10))
 
@@ -3482,7 +3504,7 @@ class MonopolyGUI:
                      font=ctk.CTkFont(size=9),
                      text_color=TEXT_DIM).pack(pady=(0, 8))
 
-        result = [None] * 11
+        result = [None] * 12
 
         def on_ok():
             selected_names = [
@@ -3513,6 +3535,9 @@ class MonopolyGUI:
             result[9] = max(0, int(save_every_var.get() or 0))
             result[10] = max(
                 0.0, min(1.0, float(exploration_var.get() or 0) / 100.0))
+            result[11] = max(
+                0.0,
+                min(1.0, float(build_exploration_var.get() or 0) / 100.0))
             dialog.destroy()
 
         def on_cancel():
@@ -3540,7 +3565,7 @@ class MonopolyGUI:
         dialog.wait_window()
         return (result[0], result[1], result[2], result[3], result[4],
                 result[5], result[6], result[7], result[8], result[9],
-                result[10])
+                result[10], result[11])
 
     def _add_training_pause_button(self, trainer):
         self._trainer = trainer
