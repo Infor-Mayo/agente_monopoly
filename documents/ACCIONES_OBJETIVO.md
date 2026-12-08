@@ -84,7 +84,7 @@ La ruta `+2` describe una candidata. Los 16 valores son:
 - [x] Mascara efectiva de acciones con objetivo sin candidatas.
 - [x] Pruebas de fallback y mascara efectiva.
 - [x] Validacion final: `pytest`, `pyflakes` y smoke de entrenamiento.
-- [ ] Commit de la fase 1.
+- [x] Commit de la fase 1.
 - [ ] Entrenamiento de los 8 agentes y evaluacion.
 
 ## 6. Verificacion
