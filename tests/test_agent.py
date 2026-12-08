@@ -1,4 +1,4 @@
-"""Pruebas del agente REINFORCE y del masking de acciones."""
+"""Pruebas del agente PPO, del masking y de la ventaja generalizada."""
 
 import numpy as np
 import torch
@@ -14,7 +14,7 @@ def _fill_memory(agent, n=8):
 
 
 def test_update_policy_loss_is_scalar_and_gradients_finite():
-    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent = MonopolyAgent(state_size=20, action_size=10, ppo_epochs=2)
     _fill_memory(agent, 8)
     before = [p.detach().clone() for p in agent.policy_network.parameters()]
     agent.update_policy()
@@ -23,12 +23,67 @@ def test_update_policy_loss_is_scalar_and_gradients_finite():
     assert isinstance(loss, float)
     assert np.isfinite(loss)
     assert agent.memory == []
+    assert len(agent.policy_loss_history) == 1
+    assert len(agent.value_loss_history) == 1
+    assert len(agent.entropy_history) == 1
+    assert len(agent.kl_history) == 1
+    for value in (agent.policy_loss_history[0], agent.value_loss_history[0],
+                  agent.entropy_history[0], agent.kl_history[0]):
+        assert np.isfinite(value)
     changed = any(not torch.equal(old, new.detach())
                   for old, new in zip(before, agent.policy_network.parameters()))
     assert changed
     for param in agent.policy_network.parameters():
         if param.grad is not None:
             assert torch.isfinite(param.grad).all()
+
+
+def test_select_action_with_info_reports_value_mask_and_hidden():
+    agent = MonopolyAgent(20, 10)
+    state = np.zeros(20, dtype=np.float32)
+    action, log_prob, info = agent.select_action_with_info(
+        state, legal_actions=[0, 2])
+
+    assert info["action"] == action
+    assert info["mask"].shape == (10,)
+    assert info["mask"][0] == 1.0 and info["mask"][2] == 1.0
+    assert info["mask"][1] == 0.0
+    assert np.isfinite(info["value"])
+    assert info["on_policy"] is True
+    assert info["hidden"] is None or isinstance(info["hidden"], tuple)
+    assert log_prob.shape == (1,)
+
+
+def test_forced_or_random_actions_are_not_used_for_policy_loss():
+    agent = MonopolyAgent(20, 10)
+    state = np.zeros(20, dtype=np.float32)
+    _action, _log_prob, info = agent.select_action_with_info(
+        state, legal_actions=[0, 2], forced_action=2)
+    assert info["on_policy"] is False
+
+    _action, _log_prob, info = agent.select_action_with_info(
+        state, legal_actions=[0, 2], epsilon=1.0)
+    assert info["on_policy"] is False
+
+
+def test_reward_scale_keeps_values_near_the_critic_range():
+    agent = MonopolyAgent(20, 10, reward_scale=0.01)
+    state = np.zeros(20, dtype=np.float32)
+    _action, log_prob, info = agent.select_action_with_info(
+        state, legal_actions=[0, 1])
+    agent.store_transition(state, log_prob, 250.0, info=info)
+    assert agent.memory[0]["reward"] == 2.5
+
+
+def test_compute_gae_respects_terminal_transitions():
+    agent = MonopolyAgent(20, 10, gamma=0.5, gae_lambda=1.0)
+    advantages, returns = agent.compute_gae(
+        [1.0, 2.0, 3.0], [0.5, 0.5, 0.5], [0.0, 0.0, 1.0])
+
+    assert torch.allclose(
+        advantages, torch.tensor([2.25, 3.0, 2.5]), atol=1e-6)
+    assert torch.allclose(
+        returns, torch.tensor([2.75, 3.5, 3.0]), atol=1e-6)
 
 
 def test_compute_returns_constant_and_variable():
@@ -108,6 +163,19 @@ def test_action_prior_is_saved_and_loaded(tmp_path):
     loaded = MonopolyAgent(20, 10)
     assert loaded.load_model(path)
     assert loaded.action_prior[2] == 8.0
+
+
+def test_ppo_configuration_is_saved_and_loaded(tmp_path):
+    agent = MonopolyAgent(
+        20, 10, ppo_epochs=7, ppo_batch_size=32, clip_ratio=0.15)
+    path = tmp_path / "ppo.pth"
+    agent.save_model(path)
+
+    loaded = MonopolyAgent(20, 10)
+    assert loaded.load_model(path)
+    assert loaded.ppo_epochs == 7
+    assert loaded.ppo_batch_size == 32
+    assert loaded.clip_ratio == 0.15
 
 
 def test_get_state_representation_has_expected_size(two_players):

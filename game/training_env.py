@@ -303,7 +303,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                          turn_callback=None, seed=None,
                          termination_mode=TERMINATION_TOTAL_MINUS_ONE,
                          skills=None, trade_every=15, exploration=0.0,
-                         build_exploration=0.0, update_every=10):
+                         build_exploration=0.0, update_every=128):
     """Ejecuta un episodio completo y devuelve estadísticas.
 
     ``agents`` es un dict ``name -> {'agent': MonopolyAgent, 'color': str,
@@ -408,7 +408,8 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
             agent_rewards[player.name] = (
                 agent_rewards.get(player.name, 0.0) + reward)
             agent.store_transition(
-                decision["state"], decision["log_prob"], reward)
+                decision["state"], decision["log_prob"], reward,
+                info=decision.get("info"))
             if len(agent.memory) >= update_every:
                 agent.update_policy()
                 if agent.loss_history:
@@ -451,6 +452,7 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 "player": event["proposer"],
                 "state": event["state"],
                 "log_prob": event["log_prob"],
+                "info": event.get("info"),
                 "used_policy": event["log_prob"] is not None,
             }], before)
             break
@@ -547,9 +549,16 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 prior_kwargs = {}
                 if prior is not None:
                     prior_kwargs["action_prior"] = prior
-                action, log_prob = agent.select_action(
-                    state, legal_actions, epsilon=exploration,
-                    forced_action=forced_action, **prior_kwargs)
+                selector = getattr(agent, "select_action_with_info", None)
+                if selector is not None:
+                    action, log_prob, decision_info = selector(
+                        state, legal_actions, epsilon=exploration,
+                        forced_action=forced_action, **prior_kwargs)
+                else:
+                    action, log_prob = agent.select_action(
+                        state, legal_actions, epsilon=exploration,
+                        forced_action=forced_action, **prior_kwargs)
+                    decision_info = None
                 min_reserve = (cash_reserve(player)
                                if skills["fund_management"] else 0)
                 success, description = apply_action(
@@ -567,7 +576,9 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 rewards.append(reward)
                 agent_rewards[player.name] = (
                     agent_rewards.get(player.name, 0.0) + reward)
-                agent.store_transition(state, log_prob, reward)
+                agent.store_transition(
+                    state, log_prob, reward, info=decision_info,
+                    done=bool(player.bankrupt))
                 # Actualizar por agente: el contador global impedía que los
                 # jugadores de los turnos impares aprendieran en partidas de 2.
                 if len(agent.memory) >= update_every:
@@ -607,10 +618,16 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 and not _episode_finished(game, termination_mode)):
             _run_trade_round()
 
-    # Aprovechar las transiciones que no completaron el lote de 10.
-    for info in agents.values():
-        agent = info.get("agent")
-        if info.get("is_rl") and agent is not None and agent.memory:
+    # Aprovechar las transiciones que no completaron el lote de PPO.
+    episode_ended = _episode_finished(game, termination_mode)
+    for player in game.players:
+        info = agents.get(player.name)
+        agent = info.get("agent") if info else None
+        if not info or not info.get("is_rl") or agent is None:
+            continue
+        if agent.memory and (episode_ended or player.bankrupt):
+            agent.mark_last_transition_done()
+        if agent.memory:
             agent.update_policy()
             if agent.loss_history:
                 losses.append(agent.loss_history[-1])

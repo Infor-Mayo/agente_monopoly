@@ -211,6 +211,10 @@ def test_every_rl_agent_updates_its_policy():
     for name, info in agents.items():
         agent = info["agent"]
         assert agent.loss_history, f"{name} no actualizó su política"
+        assert agent.value_loss_history, f"{name} no entrenó el crítico"
+        assert agent.entropy_history, f"{name} no registró entropía"
+        assert agent.kl_history, f"{name} no registró KL"
+        assert agent.rewards_history, f"{name} no guardó recompensas"
         assert agent.memory == [], f"{name} dejó transiciones sin usar"
     assert result["losses"]
 

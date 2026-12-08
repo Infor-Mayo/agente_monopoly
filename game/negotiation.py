@@ -171,15 +171,34 @@ def auction_bid_options(game, player, property_obj):
     return ordered
 
 
-def choose_auction_bid(agent, game, player, property_obj, turn_count=0):
-    """La red elige una puja entre las opciones legales."""
+def _policy_choose(agent, state, legal_actions):
+    """Selecciona una opción y conserva los metadatos de PPO si existen."""
+    selector = getattr(agent, "select_action_with_info", None)
+    if selector is not None:
+        action, log_prob, info = selector(
+            state, legal_actions=legal_actions)
+        return action, log_prob, info
+    action, log_prob = agent.select_action(
+        state, legal_actions=legal_actions)
+    return action, log_prob, None
+
+
+def _choose_auction_bid_with_info(agent, game, player, property_obj,
+                                  turn_count=0):
     options = auction_bid_options(game, player, property_obj)
     state = auction_state(game, player, property_obj, turn_count)
     if len(options) < 2 or agent is None:
-        return 0, None, state, options
-    index, log_prob = agent.select_action(
-        state, legal_actions=list(range(len(options))))
-    return options[index], log_prob, state, options
+        return 0, None, state, options, None
+    index, log_prob, info = _policy_choose(
+        agent, state, list(range(len(options))))
+    return options[index], log_prob, state, options, info
+
+
+def choose_auction_bid(agent, game, player, property_obj, turn_count=0):
+    """La red elige una puja entre las opciones legales."""
+    bid, log_prob, state, options, _info = _choose_auction_bid_with_info(
+        agent, game, player, property_obj, turn_count)
+    return bid, log_prob, state, options
 
 
 def resolve_training_auction(game, property_obj, participants, agents,
@@ -198,14 +217,16 @@ def resolve_training_auction(game, property_obj, participants, agents,
         info = agents.get(player.name) if agents else None
         agent = info.get("agent") if info and info.get("is_rl") else None
         if agent is not None:
-            bid, log_prob, state, options = choose_auction_bid(
-                agent, game, player, property_obj, turn_count)
+            bid, log_prob, state, options, info = \
+                _choose_auction_bid_with_info(
+                    agent, game, player, property_obj, turn_count)
             used_policy = True
         else:
             options = auction_bid_options(game, player, property_obj)
             state = auction_state(game, player, property_obj, turn_count)
             bid = options[-1] if len(options) > 1 else 0
             log_prob = None
+            info = None
             used_policy = False
         decisions.append({
             "player": player,
@@ -213,6 +234,7 @@ def resolve_training_auction(game, property_obj, participants, agents,
             "options": options,
             "state": state,
             "log_prob": log_prob,
+            "info": info,
             "used_policy": used_policy,
         })
 
@@ -537,17 +559,18 @@ def resolve_training_trade(game, proposer, partner, agents, controllers,
     if not options:
         return None
 
-    info = agents.get(proposer.name) if agents else None
-    agent = info.get("agent") if info and info.get("is_rl") else None
+    agent_info = agents.get(proposer.name) if agents else None
+    agent = (agent_info.get("agent")
+             if agent_info and agent_info.get("is_rl") else None)
     state = trade_state(
         game, proposer, partner,
         next((offer.target for offer in options[1:] if offer.target), None),
         turn_count)
     if agent is not None:
-        index, log_prob = agent.select_action(
-            state, legal_actions=list(range(len(options))))
+        index, log_prob, decision_info = _policy_choose(
+            agent, state, list(range(len(options))))
     else:
-        index, log_prob = 1, None
+        index, log_prob, decision_info = 1, None, None
 
     offer = options[index]
     if offer.target is None:
@@ -571,6 +594,7 @@ def resolve_training_trade(game, proposer, partner, agents, controllers,
                 "proposer": proposer, "partner": partner,
                 "offer": offer, "accepted": False,
                 "state": state, "log_prob": log_prob,
+                "info": decision_info,
             }
 
         proposer_after = _count_monopolies(game, proposer)
@@ -598,4 +622,5 @@ def resolve_training_trade(game, proposer, partner, agents, controllers,
         "accepted": accepted,
         "state": state,
         "log_prob": log_prob,
+        "info": decision_info,
     }

@@ -44,7 +44,9 @@ def test_checkpoint_contains_metadata(tmp_path):
     agent = MonopolyAgent(state_size=20, action_size=10)
     agent.save_model(path, episodes=3)
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-    assert checkpoint["architecture"] == "lstm_v1"
+    assert checkpoint["architecture"] == "lstm_ppo_v2"
+    assert checkpoint["algorithm"] == "ppo"
+    assert checkpoint["ppo"]["clip_ratio"] == 0.2
     assert checkpoint["state_size"] == 20
     assert checkpoint["action_size"] == 10
     assert "created_at" in checkpoint
