@@ -1,18 +1,17 @@
 """Habilidades avanzadas de entrenamiento: subastas y comercio.
 
-El espacio de acciones del modelo se mantiene en 10 para no romper los
-checkpoints existentes. Las decisiones de subasta y de comercio reutilizan la
-misma red como un selector entre opciones discretas: la red recibe un estado
-contextual de 20 features y elige una de las opciones legales. Asi los agentes
-aprenden *cuanto pujar* y *que trato proponer* sin cambiar ``action_size``.
+El espacio de acciones del modelo se mantiene en 10. Las decisiones de subasta
+y de comercio reutilizan la misma red como un selector entre opciones
+discretas: la red recibe el estado rico compartido (80 features) y elige una
+de las opciones legales. Asi los agentes aprenden *cuanto pujar* y *que trato
+proponer* sin cambiar ``action_size``.
 """
 
 from dataclasses import dataclass
 import random
 
-import numpy as np
+from models.observation import build_auction_state, build_trade_state
 
-from .engine import PropertyType
 from .trading import TradeError, execute_trade, validate_trade
 
 
@@ -103,43 +102,8 @@ def _count_monopolies_in(game, player, properties):
 # ---------------------------------------------------------------------------
 
 def auction_state(game, player, property_obj, turn_count=0):
-    """Estado contextual de 20 features para decidir la puja."""
-    active = _active_players(game)
-    others = [other for other in active if other is not player]
-    reserve = cash_reserve(player)
-    max_bid = max(0, min(player.money - reserve,
-                         int(property_obj.price * 1.5)))
-    group = _group_properties(game, property_obj.color_group)
-    owned = sum(1 for prop in group if prop.owner is player)
-    total = max(1, len(group))
-    completes = 1.0 if total > 1 and owned == total - 1 else 0.0
-    unowned = sum(1 for prop in game.properties.values()
-                  if prop.owner is None)
-    other_max = max((other.money for other in others), default=0)
-    other_props = sum(len(other.properties) for other in others)
-
-    return np.array([
-        min(player.money, 4000) / 2000.0,
-        min(property_obj.price, 1000) / 1000.0,
-        max_bid / 2000.0,
-        max_bid / max(1, property_obj.price),
-        player.money / max(1, property_obj.price),
-        reserve / 2000.0,
-        len(player.properties) / 28.0,
-        min(game.get_net_worth(player), 40000) / 20000.0,
-        _count_monopolies(game, player) / 8.0,
-        owned / total,
-        total / 10.0,
-        completes,
-        other_max / 2000.0,
-        other_props / 28.0,
-        unowned / 28.0,
-        player.position / 40.0,
-        property_obj.position / 40.0,
-        turn_count / 200.0,
-        1.0 if property_obj.property_type == PropertyType.STREET else 0.0,
-        1.0,
-    ], dtype=np.float32)
+    """Estado rico compartido para decidir la puja."""
+    return build_auction_state(game, player, property_obj, turn_count)
 
 
 def auction_bid_options(game, player, property_obj):
@@ -172,11 +136,20 @@ def auction_bid_options(game, player, property_obj):
 
 
 def _policy_choose(agent, state, legal_actions):
-    """Selecciona una opción y conserva los metadatos de PPO si existen."""
+    """Selecciona una opción y conserva los metadatos de PPO si existen.
+
+    El prior de compra/construcción solo tiene sentido en la acción principal.
+    En subastas y tratos se anula para que los índices 0 y 2 no hereden un
+    sesgo que no corresponde a su significado en esas decisiones.
+    """
     selector = getattr(agent, "select_action_with_info", None)
     if selector is not None:
+        kwargs = {}
+        prior = getattr(agent, "action_prior", None)
+        if prior is not None:
+            kwargs["action_prior"] = [0.0] * len(prior)
         action, log_prob, info = selector(
-            state, legal_actions=legal_actions)
+            state, legal_actions=legal_actions, **kwargs)
         return action, log_prob, info
     action, log_prob = agent.select_action(
         state, legal_actions=legal_actions)
@@ -451,44 +424,8 @@ def build_trade_options(game, proposer, partner, max_offers=9):
 
 
 def trade_state(game, proposer, partner, target=None, turn_count=0):
-    """Estado contextual de 20 features para elegir una oferta."""
-    active = _active_players(game)
-    reserve = cash_reserve(proposer)
-    max_cash = max(0, proposer.money - reserve)
-    price = target.price if target is not None else 0
-    owned = total = 0
-    completes = 0.0
-    partner_owned = 0
-    if target is not None:
-        group = _group_properties(game, target.color_group)
-        total = len(group)
-        owned = sum(1 for prop in group if prop.owner is proposer)
-        partner_owned = sum(1 for prop in group
-                            if prop.owner is partner)
-        completes = 1.0 if total > 1 and owned == total - 1 else 0.0
-
-    return np.array([
-        min(proposer.money, 4000) / 2000.0,
-        max_cash / 2000.0,
-        len(proposer.properties) / 28.0,
-        min(game.get_net_worth(proposer), 40000) / 20000.0,
-        _count_monopolies(game, proposer) / 8.0,
-        owned / max(1, total),
-        max(0, total - owned) / 3.0,
-        completes,
-        min(partner.money, 4000) / 2000.0,
-        len(partner.properties) / 28.0,
-        _count_monopolies(game, partner) / 8.0,
-        min(price, 1000) / 1000.0,
-        partner_owned / max(1, total),
-        max_cash / max(1, price),
-        len(active) / 6.0,
-        1.0,
-        proposer.position / 40.0,
-        partner.position / 40.0,
-        turn_count / 200.0,
-        1.0,
-    ], dtype=np.float32)
+    """Estado rico compartido para elegir una oferta."""
+    return build_trade_state(game, proposer, partner, target, turn_count)
 
 
 def _partner_personality(agents, partner):

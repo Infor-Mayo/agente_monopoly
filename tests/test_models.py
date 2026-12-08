@@ -3,51 +3,64 @@
 import torch
 
 from models.monopoly_agent import MonopolyAgent
+from models.observation import STATE_SIZE
 
 
 def test_save_and_load_roundtrip(tmp_path):
     path = tmp_path / "agent.pth"
-    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent = MonopolyAgent()
     agent.save_model(path, episodes=12, personality="Balanceado",
                      win_rate=0.5)
-    loaded = MonopolyAgent(state_size=20, action_size=10)
+    loaded = MonopolyAgent()
     assert loaded.load_model(path) is True
+    assert loaded.state_size == STATE_SIZE
     for key, value in agent.policy_network.state_dict().items():
         assert torch.equal(value, loaded.policy_network.state_dict()[key])
 
 
-def test_load_rejects_old_architecture(tmp_path):
+def test_load_rejects_checkpoint_without_state_dict(tmp_path):
     path = tmp_path / "old.pth"
     torch.save({"network.0.weight": torch.zeros(1)}, path)
-    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent = MonopolyAgent()
     assert agent.load_model(path) is False
+
+
+def test_load_rejects_old_20_feature_architecture(tmp_path):
+    path = tmp_path / "v2.pth"
+    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent.save_model(path)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    checkpoint["architecture"] = "lstm_ppo_v2"
+    torch.save(checkpoint, path)
+
+    assert MonopolyAgent().load_model(path) is False
 
 
 def test_load_rejects_wrong_state_size(tmp_path):
     path = tmp_path / "wrong.pth"
-    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent = MonopolyAgent()
     agent.save_model(path)
-    other = MonopolyAgent(state_size=8, action_size=10)
+    other = MonopolyAgent(state_size=20, action_size=10)
     assert other.load_model(path) is False
 
 
 def test_load_rejects_wrong_action_size(tmp_path):
     path = tmp_path / "wrong_action.pth"
-    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent = MonopolyAgent()
     agent.save_model(path)
-    other = MonopolyAgent(state_size=20, action_size=6)
+    other = MonopolyAgent(action_size=6)
     assert other.load_model(path) is False
 
 
 def test_checkpoint_contains_metadata(tmp_path):
     path = tmp_path / "meta.pth"
-    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent = MonopolyAgent()
     agent.save_model(path, episodes=3)
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-    assert checkpoint["architecture"] == "lstm_ppo_v2"
+    assert checkpoint["architecture"] == "lstm_ppo_v3"
     assert checkpoint["algorithm"] == "ppo"
     assert checkpoint["ppo"]["clip_ratio"] == 0.2
-    assert checkpoint["state_size"] == 20
+    assert checkpoint["state_size"] == STATE_SIZE
     assert checkpoint["action_size"] == 10
     assert "created_at" in checkpoint
     assert checkpoint["episodes"] == 3
@@ -66,7 +79,7 @@ def test_model_store_parses_and_selects_best_model(tmp_path):
         "Agente_Azul_final_Balanceado_20260103_000000.pth",
     ]
     for name in names:
-        MonopolyAgent(20, 10).save_model(tmp_path / name)
+        MonopolyAgent().save_model(tmp_path / name)
     models = list_models(tmp_path)
     assert len(models) == 3
     parsed = parse_model_filename(names[0])
@@ -80,8 +93,8 @@ def test_model_store_parses_and_selects_best_model(tmp_path):
 def test_model_store_loads_distinct_agent_per_color(tmp_path):
     from models.model_store import load_agent_for_color
 
-    red = MonopolyAgent(20, 10)
-    blue = MonopolyAgent(20, 10)
+    red = MonopolyAgent()
+    blue = MonopolyAgent()
     with torch.no_grad():
         blue.policy_network.input_layer.bias.fill_(1.0)
 
@@ -117,7 +130,7 @@ def _register_model(directory, filename, win_rate, avg_reward=0.0):
     from models.model_store import register_model
 
     path = directory / filename
-    MonopolyAgent(20, 10).save_model(path, win_rate=win_rate)
+    MonopolyAgent().save_model(path, win_rate=win_rate)
     register_model(
         path,
         {
@@ -183,7 +196,7 @@ def test_registry_retains_best_and_latest_only(tmp_path):
     from models.model_store import find_best_model, load_index
 
     legacy = tmp_path / "Agente_Rojo_ep1_Balanceado_20250101_000000.pth"
-    MonopolyAgent(20, 10).save_model(legacy)
+    MonopolyAgent().save_model(legacy)
 
     cases = [
         ("Agente_Rojo_ep10_Balanceado_20260101_000000.pth", 0.9),
@@ -215,7 +228,7 @@ def test_relative_model_dir_resolves_against_project_root(tmp_path, monkeypatch)
     monkeypatch.setattr(model_store, "project_root", lambda: tmp_path)
     relative = tmp_path / "modelos"
     relative.mkdir()
-    MonopolyAgent(20, 10).save_model(
+    MonopolyAgent().save_model(
         relative / "Agente_Rojo_ep1_Balanceado_20260101_000000.pth")
 
     models = model_store.list_models("modelos")

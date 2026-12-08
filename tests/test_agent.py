@@ -4,6 +4,7 @@ import numpy as np
 import torch
 
 from models.monopoly_agent import MonopolyAgent
+from models.observation import STATE_SIZE
 
 
 def _fill_memory(agent, n=8):
@@ -180,7 +181,18 @@ def test_ppo_configuration_is_saved_and_loaded(tmp_path):
 
 def test_get_state_representation_has_expected_size(two_players):
     game, p1, _p2 = two_players
-    agent = MonopolyAgent(state_size=20, action_size=10)
+    agent = MonopolyAgent()
     state = agent.get_state_representation(game, p1)
-    assert state.shape == (20,)
+    assert state.shape == (STATE_SIZE,)
     assert np.isfinite(state).all()
+
+
+def test_agent_rejects_a_state_with_the_wrong_size(two_players):
+    import pytest
+
+    game, p1, _p2 = two_players
+    agent = MonopolyAgent(state_size=20, action_size=10)
+    with pytest.raises(ValueError, match="estado rico"):
+        agent.get_state_representation(game, p1)
+    with pytest.raises(ValueError, match="valores"):
+        agent.select_action(np.zeros(STATE_SIZE, dtype=np.float32), [0, 1])

@@ -162,10 +162,30 @@ venv\Scripts\python.exe train_agents_visual.py --agents 2 ^
   de cada episodio (victoria, bancarrota del primer jugador, límite de turnos
   o detenido).
 
+### Estado rico
+
+La red PPO recibe un vector de **80 features** en lugar de las 20 anteriores:
+
+- **Jugador (20):** efectivo, patrimonio, posición, cárcel, cartera, casas,
+  hoteles, hipotecas, monopolios desarrollados, liquidez y capacidad de
+  hipotecar.
+- **Tablero y rivales (12):** jugadores activos, propiedades libres, presión
+  del rival más fuerte, distancia a ferrocarriles y servicios y quiebras.
+- **Grupos de color (32):** para cada uno de los ocho colores, proporción
+  propia, proporción rival, casas propias y casas rivales. El monopolio se
+  deduce cuando la proporción propia es 1.
+- **Contexto de la decisión (16):** casilla actual, propiedad subastada o
+  trato propuesto. El primer valor identifica la ruta: `+1` acción principal,
+  `-1` subasta y `0` trato.
+
+Las tres rutas comparten los primeros 64 valores, así que la misma red y el
+mismo checkpoint deciden compras, construcción, subastas y tratos sin cambiar
+`action_size=10`.
+
 ### Subastas, comercio, fondos y construcción
 
-El entrenamiento avanzado enseña cinco hábitos con la misma red de 20
-features y 10 acciones (los checkpoints anteriores siguen siendo válidos):
+El entrenamiento avanzado enseña cinco hábitos con la misma red de 80
+features y 10 acciones:
 
 - **Subastas:** cuando un agente decide no comprar, la propiedad se subasta.
   Cada agente elige una puja entre opciones legales que nunca tocan su colchón
@@ -203,9 +223,11 @@ Agente_Azul_final_Balanceado_20260608_180553.pth
   checkpoint con mayor número de episodios (`final` cuenta como el mejor).
 - Cada sesión conserva el mejor modelo y los 3 checkpoints más recientes por
   agente. Los modelos antiguos que nunca se registraron no se borran solos.
-- Son compatibles los modelos con `state_size=20`, `action_size=10` y
-  arquitectura `lstm_v1` (claves `input_layer.weight`, etc.).
-- Los checkpoints antiguos con claves `network.0.weight` **no** son compatibles.
+- Son compatibles los modelos con `state_size=80`, `action_size=10` y
+  arquitectura `lstm_ppo_v3`.
+- Los checkpoints `lstm_ppo_v2` de 20 features y los antiguos con claves
+  `network.0.weight` **no** son compatibles; hay que reentrenarlos con el
+  estado rico.
 - `agents/*.pth` y `agents/index.json` están ignorados por Git para no
   versionar cientos de MB.
 - En **Opciones** puedes cambiar la carpeta de modelos; se usa tanto para

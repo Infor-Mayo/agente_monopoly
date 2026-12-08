@@ -21,6 +21,7 @@ from .training_env import (
     run_training_episode,
 )
 from models.monopoly_agent import MonopolyAgent
+from models.observation import STATE_SIZE
 from models.model_store import (
     COLOR_TO_NAME,
     ensure_model_dir,
@@ -575,7 +576,7 @@ class TrainingVisualizer:
                 agent, path = load_latest_agent_for_color(
                     colors[i], self.model_dir)
             if agent is None:
-                agent = MonopolyAgent(state_size=20, action_size=10)
+                agent = MonopolyAgent(state_size=STATE_SIZE, action_size=10)
             personality = self.personalities.get(name, self.personality)
             if path is not None and name not in self.personalities:
                 parsed = parse_model_filename(path)
@@ -620,6 +621,10 @@ class TrainingVisualizer:
         if state:
             self._apply_saved_personalities(state)
         self._create_agents(num_agents, load_latest=True)
+        loaded_any = any(
+            info.get('model_path') for info in self.agents.values())
+        if state and not loaded_any:
+            state = {}
         self.episode_offset = 0
         if state:
             self.episode_offset = self._resume_episode(state)
@@ -1195,7 +1200,7 @@ class TrainingVisualizer:
                 agent, path = load_latest_agent_for_color(
                     color, self.model_dir)
             if agent is None:
-                agent = MonopolyAgent(state_size=20, action_size=10)
+                agent = MonopolyAgent(state_size=STATE_SIZE, action_size=10)
             name = f"Agente_{COLOR_TO_NAME[color]}"
             self.agents[name] = {
                 'agent': agent,
@@ -1204,6 +1209,10 @@ class TrainingVisualizer:
                 'model_path': str(path) if path is not None else None,
             }
 
+        loaded_any = any(
+            info.get('model_path') for info in self.agents.values())
+        if resume and state and not loaded_any:
+            state = {}
         self.episode_offset = 0
         if resume:
             self.episode_offset = self._resume_episode(state)

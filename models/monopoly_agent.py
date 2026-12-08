@@ -1,10 +1,10 @@
 """
 Agente PPO (actor-crítico) con LSTM para jugar Monopoly.
 
-La entrada sigue siendo el vector de 20 features y la salida sigue teniendo
-10 acciones para no romper el entorno, la GUI ni los checkpoints nuevos. La
-red incorpora una cabeza de valor y el entrenamiento usa ventaja generalizada
-(GAE), recorte de política, entropía y normalización de ventajas.
+La entrada es el estado rico de 80 features definido en ``models.observation``
+y la salida sigue teniendo 10 acciones. La red incorpora una cabeza de valor y
+el entrenamiento usa ventaja generalizada (GAE), recorte de política, entropía
+y normalización de ventajas.
 """
 
 from datetime import datetime
@@ -18,10 +18,9 @@ import torch.nn.functional as F
 from torch.distributions import Categorical
 import torch.optim as optim
 
-ARCHITECTURE = "lstm_ppo_v2"
+from .observation import STATE_SIZE, build_main_state
 
-RAILROAD_POSITIONS = (5, 15, 25, 35)
-UTILITY_POSITIONS = (12, 28)
+ARCHITECTURE = "lstm_ppo_v3"
 
 
 class MonopolyPolicyNetwork(nn.Module):
@@ -51,7 +50,7 @@ class MonopolyPolicyNetwork(nn.Module):
 
 
 class MonopolyAgent:
-    def __init__(self, state_size=20, action_size=10, lr=0.0003,
+    def __init__(self, state_size=STATE_SIZE, action_size=10, lr=0.0003,
                  gamma=0.99, gae_lambda=0.95, clip_ratio=0.2,
                  entropy_coef=0.01, value_coef=0.5, max_grad_norm=0.5,
                  ppo_epochs=4, ppo_batch_size=64, reward_scale=0.001):
@@ -110,58 +109,13 @@ class MonopolyAgent:
             self.action_prior[2] = float(build)
 
     def get_state_representation(self, game, player):
-        p = player
-        players_alive = [pl for pl in game.players if not pl.bankrupt]
-        num_alive = len(players_alive)
-        rank = 1 + sum(1 for pl in players_alive if pl.money > p.money)
-
-        props_val = sum(prop.price for prop in p.properties)
-        total_houses = sum(prop.houses for prop in p.properties)
-        mortgaged = sum(1 for prop in p.properties if prop.mortgaged)
-
-        def _is_type(prop, type_name):
-            prop_type = getattr(prop, "property_type", None)
-            return getattr(prop_type, "value", prop_type) == type_name
-
-        railroads = sum(1 for prop in p.properties if _is_type(prop, "railroad"))
-        utilities = sum(1 for prop in p.properties if _is_type(prop, "utility"))
-
-        # Distancia en el sentido de avance del tablero.
-        dist_rr = min((pos - p.position) % 40 for pos in RAILROAD_POSITIONS)
-        dist_util = min((pos - p.position) % 40 for pos in UTILITY_POSITIONS)
-
-        other_props = sum(len(pl.properties)
-                          for pl in players_alive if pl != p)
-        other_avg_money = 0
-        if len(players_alive) > 1:
-            other_avg_money = sum(pl.money for pl in players_alive
-                                  if pl != p) / (len(players_alive) - 1)
-
-        properties = getattr(game, "properties", {})
-        state = np.array([
-            p.money / 2000.0,
-            p.position / 40.0,
-            len(p.properties) / 28.0,
-            1.0 if p.in_jail else 0.0,
-            getattr(p, "jail_turns", 0) / 3.0,
-            getattr(p, "get_out_of_jail_cards", 0) / 2.0,
-            props_val / 20000.0,
-            total_houses / 32.0,
-            mortgaged / 28.0,
-            num_alive / 6.0,
-            rank / 6.0,
-            railroads / 4.0,
-            utilities / 2.0,
-            dist_rr / 40.0,
-            dist_util / 40.0,
-            other_props / 28.0,
-            other_avg_money / 2000.0,
-            sum(1 for pr in properties.values() if pr.owner is not None) / 28.0,
-            sum(1 for pr in properties.values() if pr.owner == p) / 28.0,
-            (1.0 if getattr(p, "bankrupt", False) else 0.0)
-        ], dtype=np.float32)
-
-        return state
+        """Construye el estado rico compartido por todas las decisiones."""
+        if self.state_size != STATE_SIZE:
+            raise ValueError(
+                f"El estado rico requiere {STATE_SIZE} entradas, pero este "
+                f"agente se creo con {self.state_size}. Los checkpoints "
+                "lstm_ppo_v2 de 20 features no son compatibles.")
+        return build_main_state(game, player)
 
     def _prior_vector(self, action_prior):
         if action_prior is None:
@@ -221,9 +175,13 @@ class MonopolyAgent:
         """
         prior = self._prior_vector(action_prior)
         mask = self._legal_mask(legal_actions)
+        state_array = np.asarray(state, dtype=np.float32).reshape(-1)
+        if state_array.size != self.state_size:
+            raise ValueError(
+                f"El estado tiene {state_array.size} valores y la red espera "
+                f"{self.state_size}.")
         state_tensor = torch.as_tensor(
-            np.asarray(state, dtype=np.float32), dtype=torch.float32)
-        state_tensor = state_tensor.reshape(1, -1)
+            state_array, dtype=torch.float32).reshape(1, -1)
 
         prev_hidden = self.hidden_state
         with torch.no_grad():
@@ -628,7 +586,7 @@ class MonopolyAgent:
 
 def train_agents(episodes=1000):
     print("Iniciando entrenamiento de agentes...")
-    rl_agent = MonopolyAgent(state_size=20, action_size=10)
+    rl_agent = MonopolyAgent(state_size=STATE_SIZE, action_size=10)
     print(f"Agente RL creado con {rl_agent.state_size} entradas y LSTM PPO")
     for episode in range(episodes):
         if episode % 100 == 0:

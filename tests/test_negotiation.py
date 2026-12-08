@@ -17,6 +17,7 @@ from game.negotiation import (
 from game.rewards import RewardControllers, calculate_reward
 from game.training_env import _resolve_landing, run_training_episode
 from models.monopoly_agent import MonopolyAgent
+from models.observation import STATE_SIZE
 
 
 class _FixedAgent:
@@ -57,16 +58,20 @@ def test_auction_options_never_spend_the_cash_reserve():
     assert max(options) > 0
 
 
-def test_auction_state_is_compatible_with_the_20_feature_model():
+def test_auction_and_trade_states_share_the_rich_base():
     game, red, _blue, _controllers = _game()
     prop = game.get_property_at_position(1)
 
     state = auction_state(game, red, prop)
     trade = trade_state(game, red, game.players[1], prop)
 
-    assert state.shape == (20,)
-    assert trade.shape == (20,)
+    assert state.shape == (STATE_SIZE,)
+    assert trade.shape == (STATE_SIZE,)
     assert all(value == value for value in state)  # sin NaN
+    # El bloque base es comun; solo cambia el contexto de la decision.
+    assert (state[:64] == trade[:64]).all()
+    assert state[64] == -1.0  # subasta
+    assert trade[64] == 0.0   # trato
 
 
 def test_auction_charges_once_and_records_the_winner():
@@ -86,8 +91,27 @@ def test_auction_charges_once_and_records_the_winner():
     assert prop.owner is result["winner"]
     assert red.money + blue.money == before - result["bid"]
     assert controllers.auctions_won[result["winner"].name] == 1
-    assert all(decision["state"].shape == (20,)
+    assert all(decision["state"].shape == (STATE_SIZE,)
                for decision in result["decisions"])
+
+
+def test_auction_does_not_inherit_the_main_action_prior():
+    game, red, blue, controllers = _game()
+    prop = game.get_property_at_position(1)
+    red_agent = MonopolyAgent()
+    blue_agent = MonopolyAgent()
+    red_agent.set_action_prior(buy=1.0, build=1.0)
+    blue_agent.set_action_prior(buy=1.0, build=1.0)
+    agents = {
+        red.name: {"agent": red_agent, "is_rl": True},
+        blue.name: {"agent": blue_agent, "is_rl": True},
+    }
+
+    result = resolve_training_auction(
+        game, prop, [red, blue], agents, controllers, [], 0)
+
+    for decision in result["decisions"]:
+        assert (decision["info"]["prior"] == 0).all()
 
 
 def test_trade_can_complete_a_color_group():
@@ -275,13 +299,13 @@ def test_trade_rounds_rotate_proposer_with_even_frequency(
         monkeypatch):
     agents = {
         "Agente_Rojo": {
-            "agent": MonopolyAgent(20, 10),
+            "agent": MonopolyAgent(),
             "color": "red",
             "is_rl": True,
             "personality": "Negociador",
         },
         "Agente_Azul": {
-            "agent": MonopolyAgent(20, 10),
+            "agent": MonopolyAgent(),
             "color": "blue",
             "is_rl": True,
             "personality": "Negociador",
@@ -308,13 +332,13 @@ def test_trade_rounds_rotate_proposer_with_even_frequency(
 def test_training_episode_reports_skill_metrics():
     agents = {
         "Agente_Rojo": {
-            "agent": MonopolyAgent(20, 10),
+            "agent": MonopolyAgent(),
             "color": "red",
             "is_rl": True,
             "personality": "Negociador",
         },
         "Agente_Azul": {
-            "agent": MonopolyAgent(20, 10),
+            "agent": MonopolyAgent(),
             "color": "blue",
             "is_rl": True,
             "personality": "Negociador",

@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .monopoly_agent import MonopolyAgent
+from .observation import STATE_SIZE
 
 COLOR_TO_NAME = {
     "red": "Rojo",
@@ -365,7 +366,7 @@ def find_best_model(color, model_dir=None):
     return candidates[0] if candidates else None
 
 
-def load_agent_for_color(color, model_dir=None, state_size=20,
+def load_agent_for_color(color, model_dir=None, state_size=STATE_SIZE,
                          action_size=10):
     """Carga el mejor checkpoint compatible para un color.
 
@@ -422,8 +423,8 @@ def find_latest_model(color, model_dir=None):
     return candidates[0]
 
 
-def load_latest_agent_for_color(color, model_dir=None, state_size=20,
-                                action_size=10):
+def load_latest_agent_for_color(color, model_dir=None,
+                                state_size=STATE_SIZE, action_size=10):
     """Carga el checkpoint más reciente de un color para continuar entrenando.
 
     A diferencia de :func:`load_agent_for_color`, no prioriza el mejor modelo

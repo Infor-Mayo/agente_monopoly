@@ -63,7 +63,7 @@ from .ui_theme import (
 
 # Intentar importar modelos de agentes RL
 try:
-    from models import MonopolyAgent
+    from models import STATE_SIZE, MonopolyAgent
     from models.model_store import load_agent_for_color
     RL_AGENT_AVAILABLE = True
 except ImportError:
@@ -704,9 +704,10 @@ class MonopolyGUI:
                             player_color, self.model_dir or None)
                         if rl_agent is None:
                             rl_agent = MonopolyAgent(
-                                state_size=20, action_size=10)
+                                state_size=STATE_SIZE, action_size=10)
                             model_warnings.append(
-                                f"{name}: no hay modelo compatible, "
+                                f"{name}: no hay modelo compatible con el "
+                                f"estado rico de {STATE_SIZE} features, "
                                 f"se usará un agente nuevo.")
                         player.rl_agent_model = rl_agent
                         player.model_path = str(model_path) if model_path else None
@@ -1237,8 +1238,8 @@ class MonopolyGUI:
         if hasattr(player, 'rl_agent_model') and player.rl_agent_model:
             return player.rl_agent_model.get_state_representation(self.game, player)
         if RL_AGENT_AVAILABLE:
-            from models import MonopolyAgent
-            agent = MonopolyAgent(state_size=20, action_size=10)
+            from models import STATE_SIZE, MonopolyAgent
+            agent = MonopolyAgent(state_size=STATE_SIZE, action_size=10)
             return agent.get_state_representation(self.game, player)
         return None
 

@@ -29,7 +29,7 @@ def _trainer(monkeypatch, tmp_path):
     trainer = visualizer.TrainingVisualizer(_FakeGui())
     trainer.agents = {
         "Agente_Rojo": {
-            "agent": MonopolyAgent(20, 10),
+            "agent": MonopolyAgent(),
             "color": "red",
             "is_rl": True,
         }

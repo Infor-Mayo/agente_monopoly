@@ -16,12 +16,12 @@ from models.monopoly_agent import MonopolyAgent
 def _agents():
     return {
         "Agente_Rojo": {
-            "agent": MonopolyAgent(20, 10),
+            "agent": MonopolyAgent(),
             "color": "red",
             "is_rl": True,
         },
         "Agente_Azul": {
-            "agent": MonopolyAgent(20, 10),
+            "agent": MonopolyAgent(),
             "color": "blue",
             "is_rl": True,
         },

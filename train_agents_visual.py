@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from models import MonopolyAgent
+from models import STATE_SIZE, MonopolyAgent
 from models.model_store import (
     COLOR_TO_NAME,
     ensure_model_dir,
@@ -181,7 +181,7 @@ class VisualTrainingEnvironment:
             elif load_existing:
                 agent, path = load_agent_for_color(color)
             if agent is None:
-                agent = MonopolyAgent(state_size=20, action_size=10)
+                agent = MonopolyAgent(state_size=STATE_SIZE, action_size=10)
             personality = self.personalities.get(name, self.personality)
             if path is not None and name not in self.personalities:
                 parsed = parse_model_filename(path)
@@ -279,6 +279,14 @@ class VisualTrainingEnvironment:
 
         self.create_agents(num_agents, load_existing=load_existing,
                            load_latest=resume_models)
+        loaded_any = any(
+            info.get("model_path") for info in self.agents.values())
+        if resume_models and not loaded_any:
+            print("No hay checkpoints compatibles con el estado rico de "
+                  f"{STATE_SIZE} features; se inicia una sesión nueva.")
+            state = {}
+            resume_models = False
+
         self.episode_offset = 0
         if resume_models:
             stored = int(state.get("episode") or 0)

@@ -14,4 +14,4 @@ Referencias obsoletas habituales en estos documentos:
 - `game/dialogs.py`, `game/ui_controls.py`, `game/player_manager.py`:
   eliminados; su funcionalidad vive en `game/gui.py`.
 - Modelos con claves `network.0.weight`: incompatibles con la arquitectura
-  actual (`lstm_v1`, `state_size=20`, `action_size=10`).
+  actual (`lstm_ppo_v3`, `state_size=80`, `action_size=10`).
