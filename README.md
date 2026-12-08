@@ -174,13 +174,30 @@ La red PPO recibe un vector de **80 features** en lugar de las 20 anteriores:
 - **Grupos de color (32):** para cada uno de los ocho colores, proporción
   propia, proporción rival, casas propias y casas rivales. El monopolio se
   deduce cuando la proporción propia es 1.
-- **Contexto de la decisión (16):** casilla actual, propiedad subastada o
-  trato propuesto. El primer valor identifica la ruta: `+1` acción principal,
-  `-1` subasta y `0` trato.
+- **Contexto de la decisión (16):** casilla actual, propiedad subastada,
+  trato propuesto o propiedad candidata. El primer valor identifica la ruta:
+  `+1` acción principal, `-1` subasta, `0` trato y `+2` objetivo.
 
-Las tres rutas comparten los primeros 64 valores, así que la misma red y el
-mismo checkpoint deciden compras, construcción, subastas y tratos sin cambiar
+Las rutas comparten los primeros 64 valores, así que la misma red y el mismo
+checkpoint deciden compras, construcción, subastas y tratos sin cambiar
 `action_size=10`.
+
+### Acciones con objetivo
+
+Construir, hipotecar, deshipotecar y vender una casa necesitan elegir una
+propiedad concreta. El agente mantiene las 10 acciones y añade una **cabeza de
+objetivos** que puntúa cada propiedad candidata con la representación LSTM, la
+acción elegida y su contexto de 16 features. La probabilidad que aprende PPO
+es la conjunta de acción y objetivo; si solo hay una candidata, no se añade
+factor de política.
+
+`game/targeting.py` construye las opciones legales por acción y
+`apply_action(..., target_property=...)` aplica sobre la propiedad elegida. Si
+se pasa una propiedad que no es legal, la acción falla en vez de redirigirse
+en silencio; sin objetivo se conserva el comportamiento anterior (primera
+propiedad legal). La GUI y el entrenamiento usan la misma API. El detalle
+técnico y el checklist de la fase están en
+[`documents/ACCIONES_OBJETIVO.md`](documents/ACCIONES_OBJETIVO.md).
 
 ### Subastas, comercio, fondos y construcción
 
@@ -224,10 +241,11 @@ Agente_Azul_final_Balanceado_20260608_180553.pth
 - Cada sesión conserva el mejor modelo y los 3 checkpoints más recientes por
   agente. Los modelos antiguos que nunca se registraron no se borran solos.
 - Son compatibles los modelos con `state_size=80`, `action_size=10` y
-  arquitectura `lstm_ppo_v3`.
-- Los checkpoints `lstm_ppo_v2` de 20 features y los antiguos con claves
-  `network.0.weight` **no** son compatibles; hay que reentrenarlos con el
-  estado rico.
+  arquitectura `lstm_ppo_v4` (incluye la cabeza de objetivos).
+- Los checkpoints `lstm_ppo_v3` (sin cabeza de objetivos), los `lstm_ppo_v2`
+  de 20 features y los antiguos con claves `network.0.weight` **no** son
+  compatibles; hay que reentrenarlos con el estado rico y las acciones con
+  objetivo.
 - `agents/*.pth` y `agents/index.json` están ignorados por Git para no
   versionar cientos de MB.
 - En **Opciones** puedes cambiar la carpeta de modelos; se usa tanto para
@@ -241,8 +259,9 @@ venv\Scripts\python.exe -m pytest -q
 ```
 
 Cubren motor, alquileres, cárcel, casas, hipotecas, bancarrota, subastas,
-intercambios, reinicio, agente RL, checkpoints, registro y retención de
-modelos, entorno de entrenamiento, opciones y smoke tests de GUI/entrenamiento.
+intercambios, reinicio, agente RL, acciones con objetivo, checkpoints, registro
+y retención de modelos, entorno de entrenamiento, opciones y smoke tests de
+GUI/entrenamiento.
 
 ## Crear un ejecutable
 

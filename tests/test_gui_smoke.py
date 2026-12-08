@@ -798,3 +798,48 @@ def test_main_dialogs_can_be_built(gui, monkeypatch):
     for child in list(gui.root.winfo_children()):
         if isinstance(child, ctk.CTkToplevel):
             child.destroy()
+
+def test_gui_agent_builds_on_the_selected_property(gui):
+    import numpy as np
+    import torch
+
+    from game.actions import ACTION_BUILD
+    from game.engine import Player
+    from models.observation import STATE_SIZE
+
+    red = Player(name="Agente_Rojo", color="red")
+    blue = Player(name="Agente_Azul", color="blue")
+    gui.game.players = [red, blue]
+    gui.game.game_started = True
+    assert gui.game.buy_property(red, 1)
+    assert gui.game.buy_property(red, 3)
+
+    class _TargetModel:
+        action_prior = None
+
+        def get_state_representation(self, game, player):
+            return np.zeros(STATE_SIZE, dtype=np.float32)
+
+        def select_action_with_info(self, state, legal_actions=None,
+                                    epsilon=0.0, forced_action=None,
+                                    action_prior=None, target_options=None):
+            contexts = target_options[ACTION_BUILD]
+            return ACTION_BUILD, torch.tensor(0.0), {
+                "action": ACTION_BUILD,
+                "log_prob": 0.0,
+                "action_log_prob": 0.0,
+                "value": 0.0,
+                "mask": np.ones(10, dtype=np.float32),
+                "prior": np.zeros(10, dtype=np.float32),
+                "hidden": None,
+                "on_policy": True,
+                "target_contexts": contexts,
+                "target_index": 1,
+                "target_log_prob": 0.0,
+            }
+
+    red.rl_agent_model = _TargetModel()
+    gui._perform_agent_action(red)
+
+    assert gui.game.get_property_at_position(3).houses == 1
+    assert gui.game.get_property_at_position(1).houses == 0

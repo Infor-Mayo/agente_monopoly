@@ -1,10 +1,11 @@
 """Pruebas del agente PPO, del masking y de la ventaja generalizada."""
 
 import numpy as np
+import pytest
 import torch
 
 from models.monopoly_agent import MonopolyAgent
-from models.observation import STATE_SIZE
+from models.observation import CONTEXT_SIZE, STATE_SIZE
 
 
 def _fill_memory(agent, n=8):
@@ -188,11 +189,78 @@ def test_get_state_representation_has_expected_size(two_players):
 
 
 def test_agent_rejects_a_state_with_the_wrong_size(two_players):
-    import pytest
-
     game, p1, _p2 = two_players
     agent = MonopolyAgent(state_size=20, action_size=10)
     with pytest.raises(ValueError, match="estado rico"):
         agent.get_state_representation(game, p1)
     with pytest.raises(ValueError, match="valores"):
         agent.select_action(np.zeros(STATE_SIZE, dtype=np.float32), [0, 1])
+
+
+def _target_contexts(count=2):
+    contexts = np.zeros((count, CONTEXT_SIZE), dtype=np.float32)
+    contexts[:, 0] = 2.0
+    contexts[:, 15] = np.linspace(0.0, 1.0, count)
+    return contexts
+
+
+def test_target_selection_adds_a_joint_policy_factor():
+    torch.manual_seed(0)
+    agent = MonopolyAgent()
+    state = np.zeros(STATE_SIZE, dtype=np.float32)
+    prior = np.zeros(10, dtype=np.float32)
+    prior[2] = 50.0
+    contexts = _target_contexts(3)
+
+    action, log_prob, info = agent.select_action_with_info(
+        state, legal_actions=[0, 2], action_prior=prior,
+        target_options={2: contexts})
+
+    assert action == 2
+    assert info["target_index"] in (0, 1, 2)
+    assert info["target_contexts"].shape == (3, CONTEXT_SIZE)
+    assert info["target_log_prob"] <= 0.0
+    assert info["log_prob"] == pytest.approx(
+        info["action_log_prob"] + info["target_log_prob"], abs=1e-6)
+    assert log_prob.shape == (1,)
+    assert torch.isfinite(log_prob).all()
+
+
+def test_single_target_does_not_add_a_policy_factor():
+    agent = MonopolyAgent()
+    state = np.zeros(STATE_SIZE, dtype=np.float32)
+    contexts = _target_contexts(1)
+
+    action, _log_prob, info = agent.select_action_with_info(
+        state, legal_actions=[0, 2], forced_action=2,
+        target_options={2: contexts})
+
+    assert action == 2
+    assert info["target_index"] == -1
+    assert info["target_contexts"] is None
+    assert info["target_log_prob"] == 0.0
+    assert info["log_prob"] == pytest.approx(info["action_log_prob"])
+
+
+def test_ppo_update_trains_the_target_head():
+    torch.manual_seed(0)
+    agent = MonopolyAgent(ppo_epochs=2, ppo_batch_size=8)
+    state = np.zeros(STATE_SIZE, dtype=np.float32)
+    prior = np.zeros(10, dtype=np.float32)
+    prior[2] = 50.0
+    contexts = _target_contexts(3)
+    for _ in range(8):
+        action, log_prob, info = agent.select_action_with_info(
+            state, legal_actions=[0, 2], action_prior=prior,
+            target_options={2: contexts})
+        assert action == 2
+        agent.store_transition(state, log_prob, 1.0, info=info)
+
+    before = [parameter.detach().clone()
+              for parameter in agent.policy_network.target_layer.parameters()]
+    agent.update_policy()
+    after = list(agent.policy_network.target_layer.parameters())
+
+    assert np.isfinite(agent.loss_history[-1])
+    assert any(not torch.equal(old, new.detach())
+               for old, new in zip(before, after))

@@ -2,9 +2,10 @@
 Agente PPO (actor-crítico) con LSTM para jugar Monopoly.
 
 La entrada es el estado rico de 80 features definido en ``models.observation``
-y la salida sigue teniendo 10 acciones. La red incorpora una cabeza de valor y
-el entrenamiento usa ventaja generalizada (GAE), recorte de política, entropía
-y normalización de ventajas.
+y la salida sigue teniendo 10 acciones. La red incorpora una cabeza de valor,
+otra de objetivos para elegir la propiedad concreta de construir, hipotecar,
+deshipotecar o vender, y el entrenamiento usa ventaja generalizada (GAE),
+recorte de política, entropía y normalización de ventajas.
 """
 
 from datetime import datetime
@@ -18,35 +19,76 @@ import torch.nn.functional as F
 from torch.distributions import Categorical
 import torch.optim as optim
 
-from .observation import STATE_SIZE, build_main_state
+from .observation import CONTEXT_SIZE, STATE_SIZE, build_main_state
 
-ARCHITECTURE = "lstm_ppo_v3"
+ARCHITECTURE = "lstm_ppo_v4"
 
 
 class MonopolyPolicyNetwork(nn.Module):
-    """Tronco LSTM compartido con cabezas separadas de política y valor."""
+    """Tronco LSTM con cabezas de política, valor y selección de objetivo."""
 
-    def __init__(self, state_size, action_size, hidden_size=256):
+    def __init__(self, state_size, action_size, hidden_size=256,
+                 target_hidden=128):
         super(MonopolyPolicyNetwork, self).__init__()
         self.hidden_size = hidden_size
+        self.action_size = action_size
+        self.target_hidden = target_hidden
 
         self.input_layer = nn.Linear(state_size, hidden_size)
         self.input_norm = nn.LayerNorm(hidden_size)
         self.lstm = nn.LSTM(hidden_size, hidden_size, batch_first=True)
         self.output_layer = nn.Linear(hidden_size, action_size)
         self.value_layer = nn.Linear(hidden_size, 1)
+        # Cabeza de objetivos: puntua una propiedad candidata combinando la
+        # representacion LSTM, la accion elegida y su contexto de 16 valores.
+        self.target_layer = nn.Sequential(
+            nn.Linear(hidden_size + action_size + CONTEXT_SIZE, target_hidden),
+            nn.ReLU(),
+            nn.Linear(target_hidden, 1),
+        )
 
-    def forward(self, state, hidden=None):
+    def forward_features(self, state, hidden=None):
         x = torch.relu(self.input_norm(self.input_layer(state)))
         if x.dim() == 1:
             x = x.view(1, 1, -1)
         elif x.dim() == 2:
             x = x.unsqueeze(1)
         out, hidden = self.lstm(x, hidden)
-        out = out.squeeze(1)
-        logits = self.output_layer(out)
-        value = self.value_layer(out).squeeze(-1)
+        return out.squeeze(1), hidden
+
+    def forward_with_features(self, state, hidden=None):
+        features, hidden = self.forward_features(state, hidden)
+        logits = self.output_layer(features)
+        value = self.value_layer(features).squeeze(-1)
+        return logits, value, hidden, features
+
+    def forward(self, state, hidden=None):
+        logits, value, hidden, _features = self.forward_with_features(
+            state, hidden)
         return logits, value, hidden
+
+    def score_targets(self, features, actions, contexts):
+        """Puntua propiedades candidatas para la accion elegida.
+
+        ``features`` es la representacion LSTM por decision, ``actions`` la
+        accion tomada y ``contexts`` el contexto de cada candidata. Devuelve
+        un logit por candidata.
+        """
+        if features.dim() == 1:
+            features = features.unsqueeze(0)
+        if actions.dim() == 0:
+            actions = actions.reshape(1)
+        if contexts.dim() == 1:
+            contexts = contexts.unsqueeze(0)
+        action_onehot = F.one_hot(
+            actions.long(), num_classes=self.action_size).to(features.dtype)
+        count = contexts.shape[0]
+        if features.shape[0] == 1 and count > 1:
+            features = features.expand(count, -1)
+        if action_onehot.shape[0] == 1 and count > 1:
+            action_onehot = action_onehot.expand(count, -1)
+        combined = torch.cat((features, action_onehot, contexts), dim=-1)
+        return self.target_layer(combined).squeeze(-1)
 
 
 class MonopolyAgent:
@@ -149,22 +191,40 @@ class MonopolyAgent:
             return None
         return (first.detach().clone(), second.detach().clone())
 
+    def _target_contexts(self, action, target_options):
+        """Contextos legales de las propiedades candidatas para ``action``."""
+        if not target_options:
+            return None
+        option = target_options.get(int(action))
+        if option is None:
+            return None
+        contexts = np.asarray(option, dtype=np.float32)
+        if contexts.ndim == 1:
+            contexts = contexts.reshape(1, -1)
+        if (contexts.ndim != 2 or contexts.shape[0] == 0
+                or contexts.shape[1] != CONTEXT_SIZE):
+            return None
+        return contexts
+
     def select_action(self, state, legal_actions=None, epsilon=0.0,
-                      forced_action=None, action_prior=None):
+                      forced_action=None, action_prior=None,
+                      target_options=None):
         """Selecciona una acción como en la versión anterior.
 
         Se mantiene el retorno ``(accion, log_prob)`` para que la GUI y los
         consumidores existentes sigan funcionando. El entrenamiento usa
-        :meth:`select_action_with_info` para conservar valor, máscara y estado
-        oculto.
+        :meth:`select_action_with_info` para conservar valor, máscara, estado
+        oculto y la propiedad objetivo elegida.
         """
         action, log_prob, _info = self.select_action_with_info(
             state, legal_actions=legal_actions, epsilon=epsilon,
-            forced_action=forced_action, action_prior=action_prior)
+            forced_action=forced_action, action_prior=action_prior,
+            target_options=target_options)
         return action, log_prob
 
     def select_action_with_info(self, state, legal_actions=None, epsilon=0.0,
-                                forced_action=None, action_prior=None):
+                                forced_action=None, action_prior=None,
+                                target_options=None):
         """Selecciona una acción y devuelve también los datos para PPO.
 
         ``info`` contiene la acción, el valor estimado, la máscara legal, el
@@ -172,6 +232,11 @@ class MonopolyAgent:
         política (``on_policy``). Las acciones forzadas o las elegidas al azar
         se usan para explorar y para el valor, pero no para la pérdida de
         política.
+
+        ``target_options`` asocia cada acción con un array ``[n, 16]`` de
+        contextos de propiedades candidatas. Si la acción elegida tiene más de
+        una candidata, la cabeza de objetivos elige una y la probabilidad
+        conjunta (acción + objetivo) se guarda en ``info['log_prob']``.
         """
         prior = self._prior_vector(action_prior)
         mask = self._legal_mask(legal_actions)
@@ -185,8 +250,9 @@ class MonopolyAgent:
 
         prev_hidden = self.hidden_state
         with torch.no_grad():
-            logits, value, hidden_out = self.policy_network(
-                state_tensor, prev_hidden)
+            logits, value, hidden_out, features = \
+                self.policy_network.forward_with_features(
+                    state_tensor, prev_hidden)
             adjusted = logits + torch.as_tensor(
                 prior, dtype=logits.dtype).reshape(1, -1)
             mask_tensor = torch.as_tensor(
@@ -214,17 +280,46 @@ class MonopolyAgent:
 
             log_prob = distribution.log_prob(
                 torch.tensor([action], dtype=torch.long))
+            action_log_prob = float(log_prob.reshape(-1)[0].item())
             value_estimate = float(value.reshape(-1)[0].item())
+
+            # Seleccion de la propiedad objetivo. Solo hay factor de politica
+            # cuando existen al menos dos candidatas; con una sola propiedad
+            # la probabilidad condicionada es 1 y no aporta aprendizaje.
+            contexts = self._target_contexts(action, target_options)
+            use_target = contexts is not None and len(contexts) > 1
+            target_index = -1
+            target_log_prob_value = 0.0
+            if use_target:
+                action_tensor = torch.tensor([action], dtype=torch.long)
+                context_tensor = torch.as_tensor(
+                    contexts, dtype=torch.float32)
+                target_scores = self.policy_network.score_targets(
+                    features, action_tensor, context_tensor)
+                target_distribution = Categorical(logits=target_scores)
+                if on_policy:
+                    target_index = int(target_distribution.sample().item())
+                else:
+                    target_index = random.randrange(len(contexts))
+                target_log_prob = target_distribution.log_prob(
+                    torch.tensor([target_index], dtype=torch.long))
+                target_log_prob_value = float(
+                    target_log_prob.reshape(-1)[0].item())
+                log_prob = log_prob + target_log_prob
 
         self.hidden_state = self._detach_hidden(hidden_out)
         info = {
             "action": action,
             "log_prob": float(log_prob.reshape(-1)[0].item()),
+            "action_log_prob": action_log_prob,
             "value": value_estimate,
             "mask": mask.copy(),
             "prior": prior.copy(),
             "hidden": self._detach_hidden(prev_hidden),
             "on_policy": on_policy,
+            "target_contexts": contexts if use_target else None,
+            "target_index": target_index,
+            "target_log_prob": target_log_prob_value,
         }
         self._last_decision = info
         return action, log_prob, info
@@ -239,11 +334,15 @@ class MonopolyAgent:
         return {
             "action": 0,
             "log_prob": log_prob,
+            "action_log_prob": log_prob,
             "value": 0.0,
             "mask": np.ones(self.action_size, dtype=np.float32),
             "prior": np.zeros(self.action_size, dtype=np.float32),
             "hidden": None,
             "on_policy": False,
+            "target_contexts": None,
+            "target_index": -1,
+            "target_log_prob": 0.0,
         }
 
     def store_transition(self, state, action_log_prob, reward, info=None,
@@ -281,6 +380,20 @@ class MonopolyAgent:
         if prior.size != self.action_size:
             prior = np.zeros(self.action_size, dtype=np.float32)
 
+        target_index = int(info.get("target_index", -1))
+        target_contexts = info.get("target_contexts")
+        if target_contexts is not None and target_index >= 0:
+            target_contexts = np.asarray(
+                target_contexts, dtype=np.float32)
+            if target_contexts.ndim != 2 or target_index >= len(target_contexts):
+                target_contexts = None
+                target_index = -1
+            else:
+                target_contexts = target_contexts.copy()
+        else:
+            target_contexts = None
+            target_index = -1
+
         self.memory.append({
             "state": np.asarray(state, dtype=np.float32).reshape(-1).copy(),
             "action": int(info.get("action", 0)),
@@ -292,6 +405,9 @@ class MonopolyAgent:
             "prior": prior.copy(),
             "hidden": self._detach_hidden(info.get("hidden")),
             "on_policy": bool(info.get("on_policy", False)),
+            "target_contexts": target_contexts,
+            "target_index": target_index,
+            "target_log_prob": float(info.get("target_log_prob", 0.0)),
         })
         self._last_decision = None
 
@@ -354,6 +470,9 @@ class MonopolyAgent:
             "prior": np.zeros(self.action_size, dtype=np.float32),
             "hidden": None,
             "on_policy": False,
+            "target_contexts": None,
+            "target_index": -1,
+            "target_log_prob": 0.0,
         }
 
     def _stack_hidden(self, entries):
@@ -406,6 +525,22 @@ class MonopolyAgent:
             dtype=torch.float32)
         hidden = self._stack_hidden(entries)
 
+        # Contextos de objetivo por transicion. Solo las decisiones con mas de
+        # una candidata aportan un factor de politica condicionado.
+        target_contexts = []
+        target_indices = []
+        for entry in entries:
+            contexts = entry.get("target_contexts")
+            index = int(entry.get("target_index", -1))
+            if (contexts is not None and len(contexts) > 1
+                    and 0 <= index < len(contexts)):
+                target_contexts.append(np.asarray(
+                    contexts, dtype=np.float32))
+                target_indices.append(index)
+            else:
+                target_contexts.append(None)
+                target_indices.append(-1)
+
         advantages, returns = self.compute_gae(rewards, old_values, dones)
         if len(advantages) > 1:
             advantages = ((advantages - advantages.mean())
@@ -426,12 +561,55 @@ class MonopolyAgent:
                 batch_hidden = (
                     hidden[0][batch].transpose(0, 1),
                     hidden[1][batch].transpose(0, 1))
-                logits, values, _hidden = self.policy_network(
-                    states[batch], batch_hidden)
+                logits, values, _, features = \
+                    self.policy_network.forward_with_features(
+                        states[batch], batch_hidden)
                 logits = logits + priors[batch]
                 logits = logits.masked_fill(masks[batch] <= 0, -1e9)
                 distribution = Categorical(logits=logits)
                 new_log_probs = distribution.log_prob(actions[batch])
+
+                # La probabilidad conjunta suma la accion principal y la
+                # eleccion de propiedad, igual que se guardo al decidir.
+                target_log_probs = torch.zeros(
+                    len(batch), dtype=new_log_probs.dtype)
+                target_entropy_terms = []
+                flat_contexts = []
+                flat_parents = []
+                flat_actions = []
+                for local_index, global_index in enumerate(batch.tolist()):
+                    contexts = target_contexts[global_index]
+                    if contexts is None:
+                        continue
+                    flat_contexts.append(contexts)
+                    flat_parents.extend([local_index] * len(contexts))
+                    flat_actions.extend(
+                        [int(actions[global_index].item())] * len(contexts))
+                if flat_contexts:
+                    context_tensor = torch.as_tensor(
+                        np.concatenate(flat_contexts, axis=0),
+                        dtype=torch.float32)
+                    parent_tensor = torch.tensor(
+                        flat_parents, dtype=torch.long)
+                    action_tensor = torch.tensor(
+                        flat_actions, dtype=torch.long)
+                    target_scores = self.policy_network.score_targets(
+                        features[parent_tensor], action_tensor, context_tensor)
+                    offset = 0
+                    for local_index, global_index in enumerate(
+                            batch.tolist()):
+                        contexts = target_contexts[global_index]
+                        if contexts is None:
+                            continue
+                        count = len(contexts)
+                        scores = target_scores[offset:offset + count]
+                        log_probs = torch.log_softmax(scores, dim=0)
+                        index = target_indices[global_index]
+                        target_log_probs[local_index] = log_probs[index]
+                        target_entropy_terms.append(
+                            -(log_probs.exp() * log_probs).sum())
+                        offset += count
+                new_log_probs = new_log_probs + target_log_probs
 
                 log_ratio = new_log_probs - old_log_probs[batch]
                 ratio = torch.exp(torch.clamp(log_ratio, -20.0, 20.0))
@@ -448,6 +626,9 @@ class MonopolyAgent:
 
                 value_loss = F.smooth_l1_loss(values, returns[batch])
                 entropy = distribution.entropy().mean()
+                if target_entropy_terms:
+                    entropy = entropy + torch.stack(
+                        target_entropy_terms).mean()
                 loss = (policy_loss + self.value_coef * value_loss
                         - self.entropy_coef * entropy)
 
@@ -493,6 +674,7 @@ class MonopolyAgent:
             'state_size': self.state_size,
             'action_size': self.action_size,
             'hidden_size': self.policy_network.hidden_size,
+            'target_hidden': self.policy_network.target_hidden,
             'created_at': datetime.now().isoformat(timespec='seconds'),
             'action_prior': self.action_prior.tolist(),
             'ppo': {
@@ -545,6 +727,13 @@ class MonopolyAgent:
             print(f"Modelo con hidden_size incompatible "
                   f"({hidden_size} != {self.policy_network.hidden_size}): "
                   f"{filepath}")
+            return False
+        target_hidden = checkpoint.get('target_hidden')
+        if target_hidden is not None and \
+                target_hidden != self.policy_network.target_hidden:
+            print(f"Modelo con target_hidden incompatible "
+                  f"({target_hidden} != "
+                  f"{self.policy_network.target_hidden}): {filepath}")
             return False
 
         try:

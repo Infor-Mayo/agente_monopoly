@@ -8,10 +8,16 @@ El vector tiene 80 features y un orden estable:
     Grupos      32    8 grupos x (mio, rival, casas propias, casas rivales)
     Contexto    16    detalle de la decision (accion, subasta o trato)
 
-Las tres rutas (accion principal, subasta y trato) comparten los primeros
-64 valores; solo cambia el bloque de contexto. El primer valor del contexto
-identifica la ruta: ``+1`` accion principal, ``-1`` subasta y ``0`` trato.
-Asi la misma red y el mismo checkpoint sirven para todas las decisiones.
+Las rutas de decision (accion principal, subasta y trato) comparten los
+primeros 64 valores; solo cambia el bloque de contexto. El primer valor del
+contexto identifica la ruta: ``+1`` accion principal, ``-1`` subasta y ``0``
+trato. Asi la misma red y el mismo checkpoint sirven para todas las
+decisiones.
+
+La fase 1 añade una cuarta ruta, ``+2``, que no forma parte del vector de 80
+features: describe una propiedad candidata para las acciones con objetivo
+(construir, hipotecar, deshipotecar y vender casa). La cabeza de objetivos
+puntua cada candidata con la representacion LSTM y su contexto de 16 valores.
 """
 
 import numpy as np
@@ -37,6 +43,12 @@ GROUP_FEATURES = 4
 BASE_SIZE = CORE_SIZE + BOARD_SIZE + len(COLOR_GROUPS) * GROUP_FEATURES
 CONTEXT_SIZE = 16
 STATE_SIZE = BASE_SIZE + CONTEXT_SIZE
+
+# Rutas de decision en el primer valor del contexto.
+ROUTE_MAIN = 1.0
+ROUTE_AUCTION = -1.0
+ROUTE_TRADE = 0.0
+ROUTE_TARGET = 2.0
 
 
 def cash_reserve(player):
@@ -277,7 +289,7 @@ def _landing_property(game, player):
 def build_main_context(game, player):
     """Features 64-79 para la accion principal: la casilla actual."""
     state = np.zeros(CONTEXT_SIZE, dtype=np.float32)
-    state[0] = 1.0  # Ruta: accion principal.
+    state[0] = ROUTE_MAIN
     landing = _landing_property(game, player)
     if landing is None:
         return state
@@ -319,7 +331,7 @@ def build_main_context(game, player):
 def build_auction_context(game, player, property_obj, turn_count=0):
     """Features 64-79 propias de una subasta."""
     state = np.zeros(CONTEXT_SIZE, dtype=np.float32)
-    state[0] = -1.0  # Ruta: subasta.
+    state[0] = ROUTE_AUCTION
     if property_obj is None:
         return state
 
@@ -357,7 +369,7 @@ def build_trade_context(game, proposer, partner, target=None,
                         turn_count=0):
     """Features 64-79 propias de una oferta de comercio."""
     state = np.zeros(CONTEXT_SIZE, dtype=np.float32)
-    state[0] = 0.0  # Ruta: trato (valor por defecto del contexto).
+    state[0] = ROUTE_TRADE
     active = _active_players(game)
     reserve = cash_reserve(proposer)
     max_cash = max(0, int(getattr(proposer, "money", 0)) - reserve)
@@ -391,6 +403,58 @@ def build_trade_context(game, proposer, partner, target=None,
     state[13] = int(getattr(proposer, "position", 0)) / 40.0
     state[14] = int(getattr(partner, "position", 0)) / 40.0
     state[15] = turn_count / 200.0
+    return state
+
+
+def build_target_context(game, player, property_obj):
+    """Features 64-79 de una propiedad candidata para una accion con objetivo.
+
+    La ruta ``+2`` distingue este contexto del estado principal. La cabeza de
+    objetivos recibe ademas la accion elegida, asi que los mismos valores
+    sirven para construir, hipotecar, deshipotecar y vender una casa.
+    """
+    state = np.zeros(CONTEXT_SIZE, dtype=np.float32)
+    state[0] = ROUTE_TARGET
+    if property_obj is None:
+        return state
+
+    owner = getattr(property_obj, "owner", None)
+    total, mine, rival = _group_stats(
+        game, player, getattr(property_obj, "color_group", None))
+    houses = int(getattr(property_obj, "houses", 0))
+    rent_now = _rent_value(game, property_obj)
+    rent_next = rent_now
+    rent_table = getattr(property_obj, "rent", None)
+    if rent_table and _is_type(property_obj, "street"):
+        index = min(houses + 1, len(rent_table) - 1)
+        rent_next = int(rent_table[index])
+
+    mortgage_getter = getattr(game, "mortgage_value", None)
+    if mortgage_getter is not None:
+        mortgage_value = int(mortgage_getter(property_obj))
+    else:
+        mortgage_value = int(getattr(property_obj, "price", 0)) // 2
+    unmortgage_getter = getattr(game, "unmortgage_cost", None)
+    if unmortgage_getter is not None:
+        unmortgage_cost = int(unmortgage_getter(property_obj))
+    else:
+        unmortgage_cost = mortgage_value + int(mortgage_value * 0.10)
+
+    state[1] = int(getattr(property_obj, "price", 0)) / 1000.0
+    state[2] = _type_code(property_obj)
+    state[3] = houses / 5.0
+    state[4] = 1.0 if getattr(property_obj, "mortgaged", False) else 0.0
+    state[5] = 1.0 if owner is player else 0.0
+    state[6] = total / 10.0
+    state[7] = (mine / total) if total else 0.0
+    state[8] = (rival / total) if total else 0.0
+    state[9] = 1.0 if total and mine == total else 0.0
+    state[10] = rent_now / 1000.0
+    state[11] = rent_next / 1000.0
+    state[12] = int(getattr(property_obj, "house_cost", 0)) / 1000.0
+    state[13] = mortgage_value / 1000.0
+    state[14] = unmortgage_cost / 1000.0
+    state[15] = int(getattr(property_obj, "position", 0)) / 40.0
     return state
 
 

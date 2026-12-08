@@ -30,6 +30,11 @@ from .negotiation import (
     rotate_trade_proposer,
 )
 from .rewards import PERSONALITIES, RewardControllers, calculate_reward
+from .targeting import (
+    build_target_options,
+    filter_actions_without_targets,
+    select_agent_action,
+)
 
 TERMINATION_TOTAL_MINUS_ONE = "total_minus_one"
 TERMINATION_FIRST_PLAYER = "first_player"
@@ -539,30 +544,33 @@ def run_training_episode(agents, personality="Balanceado", max_turns=None,
                 agent = info["agent"]
                 state = agent.get_state_representation(game, player)
                 legal_actions = get_legal_actions(game, player)
+                min_reserve = (cash_reserve(player)
+                               if skills["fund_management"] else 0)
+                target_contexts, target_properties = build_target_options(
+                    game, player, legal_actions,
+                    min_cash_reserve=min_reserve)
+                legal_actions = filter_actions_without_targets(
+                    legal_actions, target_properties)
                 forced_action = None
                 if (build_exploration > 0
                         and ACTION_BUILD in legal_actions
                         and _safe_build_available(game, player)
                         and random.random() < build_exploration):
                     forced_action = ACTION_BUILD
-                prior = getattr(agent, "action_prior", None)
-                prior_kwargs = {}
-                if prior is not None:
-                    prior_kwargs["action_prior"] = prior
-                selector = getattr(agent, "select_action_with_info", None)
-                if selector is not None:
-                    action, log_prob, decision_info = selector(
-                        state, legal_actions, epsilon=exploration,
-                        forced_action=forced_action, **prior_kwargs)
-                else:
-                    action, log_prob = agent.select_action(
-                        state, legal_actions, epsilon=exploration,
-                        forced_action=forced_action, **prior_kwargs)
-                    decision_info = None
-                min_reserve = (cash_reserve(player)
-                               if skills["fund_management"] else 0)
+                action, log_prob, decision_info = select_agent_action(
+                    agent, state, legal_actions, epsilon=exploration,
+                    forced_action=forced_action,
+                    action_prior=getattr(agent, "action_prior", None),
+                    target_options=target_contexts)
+                target_index = (decision_info or {}).get("target_index", -1)
+                candidates = target_properties.get(
+                    normalize_action(action), [])
+                target_property = None
+                if 0 <= int(target_index) < len(candidates):
+                    target_property = candidates[int(target_index)]
                 success, description = apply_action(
-                    game, player, action, min_cash_reserve=min_reserve)
+                    game, player, action, min_cash_reserve=min_reserve,
+                    target_property=target_property)
                 if success:
                     _record_action(controllers, player, action, description,
                                    action_counts)

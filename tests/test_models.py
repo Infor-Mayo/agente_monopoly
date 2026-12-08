@@ -36,6 +36,20 @@ def test_load_rejects_old_20_feature_architecture(tmp_path):
     assert MonopolyAgent().load_model(path) is False
 
 
+def test_load_rejects_a_checkpoint_without_the_target_head(tmp_path):
+    path = tmp_path / "v3.pth"
+    agent = MonopolyAgent()
+    agent.save_model(path)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    checkpoint["architecture"] = "lstm_ppo_v3"
+    for key in list(checkpoint["policy_network_state_dict"]):
+        if key.startswith("target_layer."):
+            del checkpoint["policy_network_state_dict"][key]
+    torch.save(checkpoint, path)
+
+    assert MonopolyAgent().load_model(path) is False
+
+
 def test_load_rejects_wrong_state_size(tmp_path):
     path = tmp_path / "wrong.pth"
     agent = MonopolyAgent()
@@ -57,11 +71,12 @@ def test_checkpoint_contains_metadata(tmp_path):
     agent = MonopolyAgent()
     agent.save_model(path, episodes=3)
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-    assert checkpoint["architecture"] == "lstm_ppo_v3"
+    assert checkpoint["architecture"] == "lstm_ppo_v4"
     assert checkpoint["algorithm"] == "ppo"
     assert checkpoint["ppo"]["clip_ratio"] == 0.2
     assert checkpoint["state_size"] == STATE_SIZE
     assert checkpoint["action_size"] == 10
+    assert checkpoint["target_hidden"] == 128
     assert "created_at" in checkpoint
     assert checkpoint["episodes"] == 3
 

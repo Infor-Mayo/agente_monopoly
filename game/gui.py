@@ -18,6 +18,11 @@ from .actions import (
     get_legal_actions,
     normalize_action,
 )
+from .targeting import (
+    build_target_options,
+    filter_actions_without_targets,
+    select_agent_action,
+)
 from .ui_components import (
     build_deed_card,
     draw_dice,
@@ -1031,10 +1036,20 @@ class MonopolyGUI:
             return
         try:
             state = model.get_state_representation(self.game, player)
-            action, _ = model.select_action(
-                state, legal,
-                action_prior=getattr(model, "action_prior", None))
-            success, description = apply_action(self.game, player, action)
+            target_contexts, target_properties = build_target_options(
+                self.game, player, legal)
+            legal = filter_actions_without_targets(legal, target_properties)
+            action, _log_prob, decision_info = select_agent_action(
+                model, state, legal,
+                action_prior=getattr(model, "action_prior", None),
+                target_options=target_contexts)
+            target_index = (decision_info or {}).get("target_index", -1)
+            candidates = target_properties.get(normalize_action(action), [])
+            target_property = None
+            if 0 <= int(target_index) < len(candidates):
+                target_property = candidates[int(target_index)]
+            success, description = apply_action(
+                self.game, player, action, target_property=target_property)
             if success:
                 self.append_training_log(f"{player.name}: {description}")
         except Exception as exc:

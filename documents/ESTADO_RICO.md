@@ -1,7 +1,8 @@
 # Estado rico de 80 features
 
-Este documento describe la observación que usa la red PPO `lstm_ppo_v3`.
-El espacio de acciones sigue siendo de 10; solo cambió la entrada de la red.
+Este documento describe la observación que usa la red PPO `lstm_ppo_v4`.
+El espacio de acciones sigue siendo de 10; cambiaron la entrada de la red y la
+cabeza que elige la propiedad concreta en las acciones con objetivo.
 
 ## Bloques
 
@@ -12,12 +13,13 @@ El espacio de acciones sigue siendo de 10; solo cambió la entrada de la red.
 | 32-63 | 32 | Ocho grupos de color × (proporción propia, proporción rival, casas propias, casas rivales). |
 | 64-79 | 16 | Contexto de la decisión: ruta, propiedad/casilla objetivo y datos específicos. |
 
-Los primeros 64 valores son comunes a las tres rutas. El valor 64 identifica
+Los primeros 64 valores son comunes a todas las rutas. El valor 64 identifica
 la ruta:
 
 - `+1`: acción principal (comprar, construir, hipotecar, pasar).
 - `-1`: subasta.
 - `0`: trato.
+- `+2`: propiedad candidata de una acción con objetivo.
 
 Así la misma red y el mismo checkpoint se reutilizan en todas las decisiones.
 
@@ -56,9 +58,24 @@ Precio de la propiedad objetivo, efectivo disponible, tamaño y reparto del
 grupo, si completa el color, y dinero, propiedades, monopolios, patrimonio y
 posición del socio.
 
+## Contexto de objetivo (64-79)
+
+Describe una propiedad candidata para construir, hipotecar, deshipotecar o
+vender una casa: precio, tipo, casas, hipoteca, si pertenece al jugador,
+tamaño y reparto del grupo, si completa el color, alquiler actual, alquiler
+del siguiente nivel, coste de casa, valor de hipoteca, coste de deshipoteca y
+posición en el tablero.
+
+La cabeza de objetivos de la red recibe la representación LSTM de la decisión,
+un one-hot de la acción principal y este contexto. Puntúa todas las candidatas
+legales y PPO optimiza la probabilidad conjunta de acción y objetivo. Con una
+sola candidata la elección es determinista y no aporta factor de política.
+
 ## Compatibilidad
 
-- La arquitectura se guarda como `lstm_ppo_v3` y `state_size=80`.
+- La arquitectura se guarda como `lstm_ppo_v4` y `state_size=80`. La cabeza de
+  objetivos añade `target_layer.*` y `target_hidden=128`.
+- Los checkpoints `lstm_ppo_v3` no tienen la cabeza de objetivos y se rechazan.
 - Los checkpoints `lstm_ppo_v2` de 20 features se rechazan con un mensaje
   explícito. No se pueden convertir porque el orden y el significado de las
   features cambian.
@@ -67,10 +84,10 @@ posición del socio.
 
 ## Relación con la fase 1
 
-La fase 1 añadirá acciones dirigidas a una propiedad concreta. Este estado ya
-incluye la información de grupo, casas y propiedad objetivo necesaria para
-enmascarar y puntuar esas acciones; el bloque de contexto se ampliará o
-reutilizará sin cambiar el significado de los primeros 64 valores.
+La fase 1 ya está implementada: las acciones dirigidas eligen una propiedad
+concreta mediante `game/targeting.py` y la cabeza de objetivos. El bloque de
+contexto de 80 features no cambia de tamaño; la ruta `+2` reutiliza los 16
+valores del contexto para describir cada candidata.
 
 ## Pruebas
 
