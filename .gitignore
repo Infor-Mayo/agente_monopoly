@@ -134,10 +134,8 @@ debug_positions.py
 test_board_visual.py
 mejoras_tablero.py
 
-# Modelos entrenados y artefactos de sesión
-agents/*.pth
-agents/index.json
-agents/training_state.json
+# Modelos entrenados: los .pth, el índice y el estado se versionan con
+# Git LFS (ver .gitattributes y README).
 trained_models/
 .monipoliagent/
 *.spec

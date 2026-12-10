@@ -88,7 +88,8 @@ La ruta `+2` describe una candidata. Los 16 valores son:
 - [x] Conectar `--build-exploration` al entrenador por consola.
 - [x] Smoke de 2 agentes (20 episodios) con checkpoints v4.
 - [x] Exploracion de construccion en la UI y arranque automatico del tablero.
-- [ ] Entrenamiento largo de los 10 agentes y evaluacion.
+- [x] Entrenamiento largo de los 10 agentes (2.000 episodios).
+- [ ] Evaluacion limpia de los 10 agentes con `exploration=0`.
 
 ## 6. Verificacion
 
@@ -158,3 +159,7 @@ python launch_training.py --auto --episodes 2000 --agents 10 ^
 asigna las personalidades de `--personalities` en orden de color. El
 entrenamiento corre en el tablero principal con una ventana de progreso y
 guarda checkpoints v4 cada 50 episodios.
+
+La sesion completa de 2.000 episodios, sus victorias y los 30 checkpoints
+versionados con Git LFS estan en
+[`ENTRENAMIENTO_10_AGENTES_2026-12-08.md`](ENTRENAMIENTO_10_AGENTES_2026-12-08.md).

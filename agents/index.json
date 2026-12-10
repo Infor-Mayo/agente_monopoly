@@ -1,0 +1,376 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-08T02:25:47",
+  "agents": {
+    "Agente_Rojo": {
+      "color": "red",
+      "models": [
+        {
+          "file": "Agente_Rojo_ep600_Balanceado_20261208_000703.pth",
+          "episode": 600,
+          "episode_label": "600",
+          "personality": "Balanceado",
+          "win_rate": 0.11,
+          "avg_net_worth": 0.0,
+          "avg_reward": 62.451702,
+          "saved_at": "2026-12-08T00:07:04"
+        },
+        {
+          "file": "Agente_Rojo_epfinal_Balanceado_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Balanceado",
+          "win_rate": 0.049,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Rojo_ep2000_Balanceado_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Balanceado",
+          "win_rate": 0.049,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Rojo_ep600_Balanceado_20261208_000703.pth",
+      "latest": "Agente_Rojo_epfinal_Balanceado_20261208_022547.pth"
+    },
+    "Agente_Azul": {
+      "color": "blue",
+      "models": [
+        {
+          "file": "Agente_Azul_ep100_Agresivo_20261207_231833.pth",
+          "episode": 100,
+          "episode_label": "100",
+          "personality": "Agresivo",
+          "win_rate": 0.11,
+          "avg_net_worth": 0.0,
+          "avg_reward": 55.575345,
+          "saved_at": "2026-12-07T23:18:33"
+        },
+        {
+          "file": "Agente_Azul_epfinal_Agresivo_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Agresivo",
+          "win_rate": 0.038,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Azul_ep2000_Agresivo_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Agresivo",
+          "win_rate": 0.038,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Azul_ep100_Agresivo_20261207_231833.pth",
+      "latest": "Agente_Azul_epfinal_Agresivo_20261208_022547.pth"
+    },
+    "Agente_Verde": {
+      "color": "green",
+      "models": [
+        {
+          "file": "Agente_Verde_ep1900_Conservador_20261208_021517.pth",
+          "episode": 1900,
+          "episode_label": "1900",
+          "personality": "Conservador",
+          "win_rate": 0.367368,
+          "avg_net_worth": 0.0,
+          "avg_reward": 55.409615,
+          "saved_at": "2026-12-08T02:15:17"
+        },
+        {
+          "file": "Agente_Verde_epfinal_Conservador_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Conservador",
+          "win_rate": 0.355,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Verde_ep2000_Conservador_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Conservador",
+          "win_rate": 0.355,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Verde_ep1900_Conservador_20261208_021517.pth",
+      "latest": "Agente_Verde_epfinal_Conservador_20261208_022547.pth"
+    },
+    "Agente_Amarillo": {
+      "color": "yellow",
+      "models": [
+        {
+          "file": "Agente_Amarillo_ep50_Constructor_20261207_231311.pth",
+          "episode": 50,
+          "episode_label": "50",
+          "personality": "Constructor",
+          "win_rate": 0.28,
+          "avg_net_worth": 0.0,
+          "avg_reward": 51.375795,
+          "saved_at": "2026-12-07T23:13:12"
+        },
+        {
+          "file": "Agente_Amarillo_epfinal_Constructor_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Constructor",
+          "win_rate": 0.067,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Amarillo_ep2000_Constructor_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Constructor",
+          "win_rate": 0.067,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Amarillo_ep50_Constructor_20261207_231311.pth",
+      "latest": "Agente_Amarillo_epfinal_Constructor_20261208_022547.pth"
+    },
+    "Agente_Morado": {
+      "color": "purple",
+      "models": [
+        {
+          "file": "Agente_Morado_ep350_Oportunista_20261207_234326.pth",
+          "episode": 350,
+          "episode_label": "350",
+          "personality": "Oportunista",
+          "win_rate": 0.14,
+          "avg_net_worth": 0.0,
+          "avg_reward": 62.281432,
+          "saved_at": "2026-12-07T23:43:26"
+        },
+        {
+          "file": "Agente_Morado_epfinal_Oportunista_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Oportunista",
+          "win_rate": 0.047,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Morado_ep2000_Oportunista_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Oportunista",
+          "win_rate": 0.047,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Morado_ep350_Oportunista_20261207_234326.pth",
+      "latest": "Agente_Morado_epfinal_Oportunista_20261208_022547.pth"
+    },
+    "Agente_Naranja": {
+      "color": "orange",
+      "models": [
+        {
+          "file": "Agente_Naranja_ep850_Monopolista_20261208_003324.pth",
+          "episode": 850,
+          "episode_label": "850",
+          "personality": "Monopolista",
+          "win_rate": 0.155294,
+          "avg_net_worth": 0.0,
+          "avg_reward": 59.918641,
+          "saved_at": "2026-12-08T00:33:24"
+        },
+        {
+          "file": "Agente_Naranja_epfinal_Monopolista_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Monopolista",
+          "win_rate": 0.08,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Naranja_ep2000_Monopolista_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Monopolista",
+          "win_rate": 0.08,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Naranja_ep850_Monopolista_20261208_003324.pth",
+      "latest": "Agente_Naranja_epfinal_Monopolista_20261208_022547.pth"
+    },
+    "Agente_Rosa": {
+      "color": "pink",
+      "models": [
+        {
+          "file": "Agente_Rosa_epfinal_Especulador_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Especulador",
+          "win_rate": 0.267,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Rosa_ep2000_Especulador_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Especulador",
+          "win_rate": 0.267,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        },
+        {
+          "file": "Agente_Rosa_ep1950_Especulador_20261208_022036.pth",
+          "episode": 1950,
+          "episode_label": "1950",
+          "personality": "Especulador",
+          "win_rate": 0.262564,
+          "avg_net_worth": 0.0,
+          "avg_reward": 55.083234,
+          "saved_at": "2026-12-08T02:20:37"
+        }
+      ],
+      "best": "Agente_Rosa_epfinal_Especulador_20261208_022547.pth",
+      "latest": "Agente_Rosa_epfinal_Especulador_20261208_022547.pth"
+    },
+    "Agente_Marron": {
+      "color": "brown",
+      "models": [
+        {
+          "file": "Agente_Marron_ep300_Negociador_20261207_233847.pth",
+          "episode": 300,
+          "episode_label": "300",
+          "personality": "Negociador",
+          "win_rate": 0.08,
+          "avg_net_worth": 0.0,
+          "avg_reward": 61.76779,
+          "saved_at": "2026-12-07T23:38:47"
+        },
+        {
+          "file": "Agente_Marron_epfinal_Negociador_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Negociador",
+          "win_rate": 0.0275,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Marron_ep2000_Negociador_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Negociador",
+          "win_rate": 0.0275,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Marron_ep300_Negociador_20261207_233847.pth",
+      "latest": "Agente_Marron_epfinal_Negociador_20261208_022547.pth"
+    },
+    "Agente_Celeste": {
+      "color": "cyan",
+      "models": [
+        {
+          "file": "Agente_Celeste_ep200_Constructor_20261207_232814.pth",
+          "episode": 200,
+          "episode_label": "200",
+          "personality": "Constructor",
+          "win_rate": 0.135,
+          "avg_net_worth": 0.0,
+          "avg_reward": 60.166505,
+          "saved_at": "2026-12-07T23:28:15"
+        },
+        {
+          "file": "Agente_Celeste_epfinal_Constructor_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Constructor",
+          "win_rate": 0.0435,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Celeste_ep2000_Constructor_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Constructor",
+          "win_rate": 0.0435,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Celeste_ep200_Constructor_20261207_232814.pth",
+      "latest": "Agente_Celeste_epfinal_Constructor_20261208_022547.pth"
+    },
+    "Agente_Magenta": {
+      "color": "magenta",
+      "models": [
+        {
+          "file": "Agente_Magenta_ep50_Negociador_20261207_231311.pth",
+          "episode": 50,
+          "episode_label": "50",
+          "personality": "Negociador",
+          "win_rate": 0.12,
+          "avg_net_worth": 0.0,
+          "avg_reward": 51.375795,
+          "saved_at": "2026-12-07T23:13:12"
+        },
+        {
+          "file": "Agente_Magenta_epfinal_Negociador_20261208_022547.pth",
+          "episode": 1000000000,
+          "episode_label": "final",
+          "personality": "Negociador",
+          "win_rate": 0.026,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:47"
+        },
+        {
+          "file": "Agente_Magenta_ep2000_Negociador_20261208_022546.pth",
+          "episode": 2000,
+          "episode_label": "2000",
+          "personality": "Negociador",
+          "win_rate": 0.026,
+          "avg_net_worth": 0.0,
+          "avg_reward": 54.918025,
+          "saved_at": "2026-12-08T02:25:46"
+        }
+      ],
+      "best": "Agente_Magenta_ep50_Negociador_20261207_231311.pth",
+      "latest": "Agente_Magenta_epfinal_Negociador_20261208_022547.pth"
+    }
+  }
+}

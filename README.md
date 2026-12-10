@@ -262,8 +262,12 @@ Agente_Azul_final_Balanceado_20260608_180553.pth
   de 20 features y los antiguos con claves `network.0.weight` **no** son
   compatibles; hay que reentrenarlos con el estado rico y las acciones con
   objetivo.
-- `agents/*.pth` y `agents/index.json` están ignorados por Git para no
-  versionar cientos de MB.
+- Los checkpoints `agents/*.pth` se versionan con **Git LFS**. Ejecuta
+  `git lfs install` antes de clonar y `git lfs pull` si los archivos llegaron
+  como punteros. El índice y el estado de la sesión
+  (`agents/index.json`, `agents/training_state.json`) se versionan como texto.
+- Resultados y modelos de la sesión de 10 agentes y 2.000 episodios en
+  [`documents/ENTRENAMIENTO_10_AGENTES_2026-12-08.md`](documents/ENTRENAMIENTO_10_AGENTES_2026-12-08.md).
 - En **Opciones** puedes cambiar la carpeta de modelos; se usa tanto para
   cargar agentes como para guardar los checkpoints del entrenamiento. Las
   rutas relativas se resuelven contra la raíz del proyecto o del ejecutable.

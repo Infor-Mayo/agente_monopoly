@@ -1,5 +1,9 @@
 # Evaluación final de los ocho agentes RL
 
+> **Nota:** esta evaluación corresponde a la fase anterior de 8 agentes. Los
+> modelos actuales de 10 agentes y 2.000 episodios están documentados en
+> [`ENTRENAMIENTO_10_AGENTES_2026-12-08.md`](ENTRENAMIENTO_10_AGENTES_2026-12-08.md).
+
 ## Modelos entregados
 
 Los modelos finales son los checkpoints `ep745` guardados el
