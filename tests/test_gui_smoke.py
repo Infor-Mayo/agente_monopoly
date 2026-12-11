@@ -475,7 +475,7 @@ def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
         button = next(
             w for w in walk(self)
             if isinstance(w, ctk.CTkButton)
-            and "Realizar Intercambio" in w.cget("text"))
+            and "Proponer intercambio" in w.cget("text"))
         button.invoke()
 
     monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
@@ -485,6 +485,53 @@ def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
     assert prop3.owner is p1
     assert p1.money == p1_money - 100
     assert p2.money == p2_money + 100
+
+
+def test_trade_dialog_keeps_propose_button_inside_the_window(
+        gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.engine import Player
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    gui.game.buy_property(p1, 1)
+    gui.game.buy_property(p2, 6)
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    captured = {}
+
+    def fake_wait(self):
+        self.update_idletasks()
+        button = next(
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkButton)
+            and "Proponer intercambio" in widget.cget("text"))
+        captured["reqheight"] = self.winfo_reqheight()
+        captured["side"] = button.master.pack_info()["side"]
+
+        cancel = next(
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkButton)
+            and "Cancelar" in widget.cget("text"))
+        cancel.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui.trade_dialog()
+
+    # La barra de acciones se reserva al fondo y el contenido cabe en el
+    # alto máximo de la mesa de tratos, sin quedar bajo la barra de tareas.
+    assert captured["side"] == "bottom"
+    screen_h = gui.root.winfo_screenheight()
+    limit = min(760, max(540, screen_h - 160))
+    assert captured["reqheight"] <= limit
 
 
 def test_board_renderer_maps_clicks_to_square_positions(gui):
@@ -549,7 +596,7 @@ def test_trade_board_clicks_select_own_and_rival_properties(gui, monkeypatch):
         button = next(
             widget for widget in walk(self)
             if isinstance(widget, ctk.CTkButton)
-            and "Realizar Intercambio" in widget.cget("text"))
+            and "Proponer intercambio" in widget.cget("text"))
         button.invoke()
 
     monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)

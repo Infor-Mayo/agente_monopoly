@@ -76,6 +76,7 @@ venv\Scripts\python.exe main.py
      haz clic en tus propiedades del tablero para ofrecerlas (marcador verde)
      y en las del rival para pedirlas (marcador dorado). Al clicar una
      propiedad, su dueño pasa automáticamente a ser el rival del trato.
+     Revisa ambos lados y pulsa **Proponer intercambio**.
 5. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
 
 Cuando un jugador paga a otro (alquiler, dinero en un trato o cartas que

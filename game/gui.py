@@ -3357,17 +3357,25 @@ class MonopolyGUI:
         screen_width = self.root.winfo_screenwidth()
         screen_height = self.root.winfo_screenheight()
         dialog_w = min(700, max(560, screen_width - 40))
-        dialog_h = min(660, max(520, screen_height - 100))
+        dialog_h = min(760, max(540, screen_height - 160))
         root_w = self.root.winfo_width()
         if root_w <= 1:
             root_w = min(1500, max(1000, screen_width - 60))
         dialog_x = min(
             max(0, self.root.winfo_rootx() + root_w - dialog_w),
             max(0, screen_width - dialog_w))
+        # Deja hueco para la barra de tareas: el borde inferior no debe
+        # quedar tapado aunque la ventana esté maximizada.
         dialog_y = min(
             max(0, self.root.winfo_rooty() + 30),
-            max(0, screen_height - dialog_h))
-        dialog.geometry(f"{dialog_w}x{dialog_h}+{dialog_x}+{dialog_y}")
+            max(0, screen_height - dialog_h - 56))
+        # CTkToplevel multiplica el tamaño por la escala de Windows (125 %
+        # en muchos portátiles); se compensa para que la mesa no se salga
+        # de la pantalla ni deje los botones bajo la barra de tareas.
+        window_scale = ctk.ScalingTracker.get_window_scaling(dialog) or 1.0
+        dialog.geometry(
+            f"{round(dialog_w / window_scale)}x"
+            f"{round(dialog_h / window_scale)}+{dialog_x}+{dialog_y}")
 
         trade_players = [p for p in self.game.players if not p.bankrupt]
         current = None
@@ -3384,32 +3392,45 @@ class MonopolyGUI:
         # Título
         ctk.CTkLabel(
             dialog,
-            text="INTERCAMBIO DE PROPIEDADES",
-            font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
-            text_color=GOLD_LIGHT,
-        ).pack(pady=(16, 2))
-        ctk.CTkLabel(
-            dialog,
             text="Mesa de tratos",
             font=ctk.CTkFont(family=FONT_DISPLAY, size=22, weight="bold"),
             text_color=CREAM,
-        ).pack(pady=(0, 4))
+        ).pack(pady=(12, 2))
         ctk.CTkLabel(
             dialog,
-            text="Clica tus propiedades (verde) y las del rival (dorado).",
+            text=("Clica tus propiedades (verde) y las del rival (dorado). "
+                  "Al clicar una del rival, ese jugador pasa al trato."),
             font=ctk.CTkFont(family=FONT_UI, size=10),
             text_color=TEXT_DIM,
-        ).pack(pady=(0, 1))
-        ctk.CTkLabel(
-            dialog,
-            text="Al clicar una propiedad del rival, ese jugador pasa al trato.",
+            wraplength=max(320, dialog_w - 60),
+            justify="center",
+        ).pack(pady=(0, 6))
+
+        # La barra de acciones se reserva antes que el cuerpo: así el botón
+        # de proponer el trato siempre queda dentro de la ventana.
+        button_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        button_frame.pack(side="bottom", pady=(6, 12))
+
+        status = ctk.CTkLabel(
+            dialog, text="",
             font=ctk.CTkFont(family=FONT_UI, size=9),
-            text_color=TEXT_DIM,
-        ).pack(pady=(0, 8))
+            text_color=TEXT_DIM, wraplength=max(300, dialog_w - 60),
+            justify="center",
+        )
+        status.pack(side="bottom", pady=(2, 4), padx=20)
+        session["status"] = status
+
+        legend = ctk.CTkLabel(
+            dialog, text="",
+            font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
+            text_color=CREAM,
+        )
+        legend.pack(side="bottom", pady=(4, 0))
+        session["legend"] = legend
 
         # Frame principal con dos columnas
         scroll_frame = ctk.CTkFrame(dialog, fg_color="transparent")
-        scroll_frame.pack(pady=(0, 8), padx=20, fill="both", expand=True)
+        scroll_frame.pack(pady=(0, 4), padx=20, fill="both", expand=True)
 
         # Jugador 1
         left_frame = ctk.CTkFrame(
@@ -3448,12 +3469,16 @@ class MonopolyGUI:
         ).pack(pady=(6, 2))
 
         prop1_frame = ctk.CTkScrollableFrame(
-            left_frame, fg_color=PAPER, height=190,
+            left_frame, fg_color=PAPER, height=120,
             border_width=1, border_color=CREAM_DARK,
             scrollbar_button_color=CREAM_DARK,
             scrollbar_button_hover_color=GOLD,
         )
         prop1_frame.pack(pady=5, padx=10, fill="both", expand=True)
+        # La barra interna pide 250 px por defecto y estira la columna.
+        # Se limita para que la mesa quepa en pantallas de 768-900 px.
+        if getattr(prop1_frame, "_scrollbar", None) is not None:
+            prop1_frame._scrollbar.configure(height=100)
 
         def refresh_trade_hint():
             player1 = session["player1"]
@@ -3564,12 +3589,14 @@ class MonopolyGUI:
         ).pack(pady=(6, 2))
 
         prop2_frame = ctk.CTkScrollableFrame(
-            right_frame, fg_color=PAPER, height=190,
+            right_frame, fg_color=PAPER, height=120,
             border_width=1, border_color=CREAM_DARK,
             scrollbar_button_color=CREAM_DARK,
             scrollbar_button_hover_color=GOLD,
         )
         prop2_frame.pack(pady=5, padx=10, fill="both", expand=True)
+        if getattr(prop2_frame, "_scrollbar", None) is not None:
+            prop2_frame._scrollbar.configure(height=100)
 
         def update_player2_props(*args):
             for widget in prop2_frame.winfo_children():
@@ -3617,29 +3644,9 @@ class MonopolyGUI:
         )
         money2_entry.pack(pady=(2, 10))
 
-        legend = ctk.CTkLabel(
-            dialog, text="",
-            font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
-            text_color=CREAM,
-        )
-        legend.pack(pady=(2, 0))
-        session["legend"] = legend
-
-        status = ctk.CTkLabel(
-            dialog, text="",
-            font=ctk.CTkFont(family=FONT_UI, size=9),
-            text_color=TEXT_DIM, wraplength=max(300, dialog_w - 60),
-        )
-        status.pack(pady=(2, 6), padx=20)
-        session["status"] = status
-
         # El jugador actual queda fijado; el rival se elige con un clic.
         player1_var.set(current.name)
         refresh_trade_hint()
-
-        # Botones
-        button_frame = ctk.CTkFrame(dialog, fg_color="transparent")
-        button_frame.pack(pady=(0, 14))
 
         def on_trade():
             player1 = session["player1"]
@@ -3704,7 +3711,7 @@ class MonopolyGUI:
 
         trade_btn = ctk.CTkButton(
             button_frame,
-            text="Realizar Intercambio",
+            text="Proponer intercambio",
             command=on_trade,
             fg_color=BTN_GREEN,
             hover_color=BTN_GREEN_HOVER,
