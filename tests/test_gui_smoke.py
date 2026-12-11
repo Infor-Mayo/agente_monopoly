@@ -391,6 +391,79 @@ def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
     assert p2.money == p2_money + 100
 
 
+def test_board_renderer_maps_clicks_to_square_positions(gui):
+    assert gui.board_canvas.bind("<Button-1>")
+    for position in (1, 3, 6, 8, 9, 12, 15, 21, 25, 31, 39):
+        x, y = gui.renderer._get_center(position)
+        assert gui.renderer.position_at(x, y) == position
+    assert gui.renderer.position_at(-20, -20) is None
+
+
+def test_trade_board_clicks_select_own_and_rival_properties(gui, monkeypatch):
+    import customtkinter as ctk
+    from types import SimpleNamespace
+
+    from game.engine import Player
+    from game import gui as gui_module
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    gui.game.players = [p1, p2]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    for position in (1, 3):
+        gui.game.buy_property(p1, position)
+    for position in (6, 8):
+        gui.game.buy_property(p2, position)
+
+    for name in ("showinfo", "showwarning", "showerror"):
+        monkeypatch.setattr(gui_module.messagebox, name,
+                            lambda *a, **k: None)
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def click(position):
+        x, y = gui.renderer._get_center(position)
+        gui._on_board_click(SimpleNamespace(x=x, y=y))
+
+    def fake_wait(self):
+        # Ana (jugadora actual) y Beto vienen preseleccionados.
+        click(1)  # Propiedad propia: se ofrece.
+        click(6)  # Propiedad del rival: se pide.
+        gui.root.update_idletasks()
+        assert gui.board_canvas.find_withtag("trade_mark")
+
+        checkboxes = [
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkCheckBox)
+        ]
+        assert len(checkboxes) == 4
+        assert sum(cb.get() for cb in checkboxes) == 2
+
+        # Clicar de nuevo la propia la quita de la oferta.
+        click(1)
+        assert sum(cb.get() for cb in checkboxes) == 1
+
+        # Se vuelve a marcar para cerrar el intercambio.
+        click(1)
+        button = next(
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkButton)
+            and "Realizar Intercambio" in widget.cget("text"))
+        button.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui.trade_dialog()
+
+    assert gui.game.get_property_at_position(1).owner is p2
+    assert gui.game.get_property_at_position(6).owner is p1
+    assert gui.trade_session is None
+    assert not gui.board_canvas.find_withtag("trade_mark")
+
+
 def test_restore_controls_after_training_allows_new_setup(gui):
     from game.engine import Player
 

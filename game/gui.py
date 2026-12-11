@@ -124,6 +124,7 @@ class MonopolyGUI:
         self._human_extra_roll = False
         self._agent_extra_roll = False
         self._player_widgets = []
+        self.trade_session = None
         self.setup_ui()
 
     # ------------------------------------------------------------------
@@ -199,6 +200,7 @@ class MonopolyGUI:
             bd=0,
         )
         self.board_canvas.pack(padx=2, pady=2)
+        self.board_canvas.bind("<Button-1>", self._on_board_click)
         self.renderer = BoardRenderer(self.board_canvas, self.board_size)
 
         # Log opcional entre el tablero y la barra lateral.
@@ -464,6 +466,7 @@ class MonopolyGUI:
             'property_width': p['pw']
         }
         self._draw_owner_indicators()
+        self._draw_trade_highlights()
 
     def _draw_owner_indicators(self):
         self.board_canvas.delete("owner_mark")
@@ -472,6 +475,145 @@ class MonopolyGUI:
                 self.renderer.draw_owner_indicator(
                     pos, player_hex(prop.owner.color))
 
+    # ------------------------------------------------------------------
+    # Selección de propiedades en el tablero durante un intercambio
+    # ------------------------------------------------------------------
+    def _on_board_click(self, event):
+        """Marca la propiedad clicada mientras la mesa de tratos está abierta."""
+        if self.trade_session is None:
+            return
+        position = self.renderer.position_at(event.x, event.y)
+        if position is None:
+            return
+        self.toggle_trade_property(position)
+
+    def _new_trade_session(self):
+        """Crea el estado compartido entre el diálogo y los clics del tablero."""
+        session = {
+            "dialog": None,
+            "player1": None,
+            "player2": None,
+            "vars1": {},
+            "vars2": {},
+            "legend": None,
+            "status": None,
+        }
+        self.trade_session = session
+        self.board_canvas.configure(cursor="hand2")
+        return session
+
+    def _end_trade_session(self):
+        """Cierra la selección activa y limpia el resaltado del tablero."""
+        self.trade_session = None
+        try:
+            self.board_canvas.configure(cursor="")
+        except tk.TclError:
+            pass
+        self._draw_trade_highlights()
+
+    def _close_trade_session(self):
+        """Cierra el diálogo de tratos si sigue abierto."""
+        session = self.trade_session
+        dialog = None if session is None else session.get("dialog")
+        self._end_trade_session()
+        if dialog is not None:
+            try:
+                dialog.destroy()
+            except tk.TclError:
+                pass
+
+    def _find_trade_player(self, name):
+        return next((p for p in self.game.players if p.name == name), None)
+
+    def _set_trade_status(self, text):
+        session = self.trade_session
+        label = None if session is None else session.get("status")
+        if label is None:
+            return
+        try:
+            label.configure(text=text)
+        except tk.TclError:
+            pass
+
+    def toggle_trade_property(self, position):
+        """Marca o desmarca una propiedad del tablero para el trato abierto.
+
+        Devuelve ``True`` si la propiedad pertenece a alguno de los dos
+        jugadores del trato y se pudo cambiar su selección.
+        """
+        session = self.trade_session
+        if session is None:
+            return False
+        player1 = session["player1"]
+        player2 = session["player2"]
+        prop = self.game.properties.get(position)
+        if prop is None:
+            return False
+        if player1 is None or player2 is None:
+            self._set_trade_status(
+                "Elige los dos jugadores antes de marcar propiedades.")
+            return False
+        if player1 is player2:
+            self._set_trade_status(
+                "Elige dos jugadores distintos para intercambiar.")
+            return False
+        if prop.owner is player1:
+            bucket = session["vars1"]
+        elif prop.owner is player2:
+            bucket = session["vars2"]
+        elif prop.owner is None:
+            self._set_trade_status(
+                f"{prop.name} no tiene dueño y no puede intercambiarse.")
+            return False
+        else:
+            self._set_trade_status(
+                f"{prop.name} pertenece a {prop.owner.name}; el trato es "
+                f"entre {player1.name} y {player2.name}.")
+            return False
+        var = bucket.get(position)
+        if var is None:
+            self._set_trade_status(
+                f"{prop.name} no aparece en la lista del trato.")
+            return False
+        var.set(not var.get())
+        if var.get():
+            self._set_trade_status(
+                f"{prop.name}: {prop.owner.name} la aporta al trato.")
+        else:
+            self._set_trade_status(f"{prop.name}: selección quitada.")
+        self._draw_trade_highlights()
+        return True
+
+    def _draw_trade_highlights(self):
+        self.board_canvas.delete("trade_mark")
+        session = getattr(self, "trade_session", None)
+        if session is None or not self.renderer.params:
+            return
+        for position, var in session["vars1"].items():
+            if var.get():
+                self._draw_trade_mark(position, BTN_GREEN, "1")
+        for position, var in session["vars2"].items():
+            if var.get():
+                self._draw_trade_mark(position, GOLD, "2")
+
+    def _draw_trade_mark(self, position, color, badge):
+        x, y, w, h = self.renderer._square_coords(position)
+        self.board_canvas.create_rectangle(
+            x + 1, y + 1, x + w - 1, y + h - 1,
+            outline=color, width=3, tags="trade_mark")
+        if 1 <= position <= 9:
+            bx, by = x + w - 10, y + h - 10
+        elif 11 <= position <= 19:
+            bx, by = x + 10, y + 10
+        else:
+            bx, by = x + w - 10, y + 10
+        self.board_canvas.create_oval(
+            bx - 7, by - 7, bx + 7, by + 7,
+            fill=color, outline=PAPER, width=1, tags="trade_mark")
+        self.board_canvas.create_text(
+            bx, by, text=badge, fill=PAPER,
+            font=("Arial", 7, "bold"), tags="trade_mark")
+
     def new_game(self):
         """Reinicia la partida y deja la app lista para configurar otra."""
         if self._training_active:
@@ -479,6 +621,8 @@ class MonopolyGUI:
                 "Entrenamiento en curso",
                 "Detén el entrenamiento antes de iniciar una partida nueva.")
             return
+        if self.trade_session is not None:
+            self._close_trade_session()
         if self.game.game_started and self.game.players:
             if not messagebox.askyesno(
                     "Nuevo Juego", "¿Reiniciar la partida actual?"):
@@ -2793,18 +2937,45 @@ class MonopolyGUI:
         dialog.wait_window()
 
     def trade_dialog(self):
-        """Diálogo para intercambiar propiedades entre jugadores"""
+        """Mesa de tratos con selección de propiedades por clic en el tablero."""
         if not self.game.game_started or len(self.game.players) < 2:
             messagebox.showwarning(
                 "Advertencia", "Se necesitan al menos 2 jugadores para intercambiar")
             return
 
+        active_session = getattr(self, "trade_session", None)
+        if active_session is not None and active_session.get("dialog") is not None:
+            try:
+                active_session["dialog"].lift()
+                active_session["dialog"].focus_force()
+                return
+            except tk.TclError:
+                self._end_trade_session()
+
         dialog = ctk.CTkToplevel(self.root)
         dialog.title("Intercambiar propiedades")
-        dialog.geometry("720x620")
         dialog.configure(fg_color=FELT_DEEP)
         dialog.transient(self.root)
-        dialog.grab_set()
+        # Sin grab_set: el tablero debe seguir recibiendo clics.
+
+        # Colocar la mesa a la derecha para dejar el tablero a la vista.
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        dialog_w = min(700, max(560, screen_width - 40))
+        dialog_h = min(660, max(520, screen_height - 100))
+        root_w = self.root.winfo_width()
+        if root_w <= 1:
+            root_w = min(1500, max(1000, screen_width - 60))
+        dialog_x = min(
+            max(0, self.root.winfo_rootx() + root_w - dialog_w),
+            max(0, screen_width - dialog_w))
+        dialog_y = min(
+            max(0, self.root.winfo_rooty() + 30),
+            max(0, screen_height - dialog_h))
+        dialog.geometry(f"{dialog_w}x{dialog_h}+{dialog_x}+{dialog_y}")
+
+        session = self._new_trade_session()
+        session["dialog"] = dialog
 
         # Título
         ctk.CTkLabel(
@@ -2818,11 +2989,25 @@ class MonopolyGUI:
             text="Mesa de tratos",
             font=ctk.CTkFont(family=FONT_DISPLAY, size=22, weight="bold"),
             text_color=CREAM,
-        ).pack(pady=(0, 10))
+        ).pack(pady=(0, 4))
+        ctk.CTkLabel(
+            dialog,
+            text="Haz clic en las casillas del tablero para marcar propiedades.",
+            font=ctk.CTkFont(family=FONT_UI, size=10),
+            text_color=TEXT_DIM,
+        ).pack(pady=(0, 1))
+        ctk.CTkLabel(
+            dialog,
+            text="Mueve esta ventana si tapa alguna casilla.",
+            font=ctk.CTkFont(family=FONT_UI, size=9),
+            text_color=TEXT_DIM,
+        ).pack(pady=(0, 8))
 
         # Frame principal con dos columnas
         scroll_frame = ctk.CTkFrame(dialog, fg_color="transparent")
         scroll_frame.pack(pady=(0, 8), padx=20, fill="both", expand=True)
+
+        trade_players = [p for p in self.game.players if not p.bankrupt]
 
         # Jugador 1
         left_frame = ctk.CTkFrame(
@@ -2838,7 +3023,6 @@ class MonopolyGUI:
             text_color=GOLD_DARK,
         ).pack(pady=(10, 2))
 
-        trade_players = [p for p in self.game.players if not p.bankrupt]
         player1_var = tk.StringVar()
         player1_combo = ctk.CTkComboBox(
             left_frame,
@@ -2868,32 +3052,49 @@ class MonopolyGUI:
         )
         prop1_frame.pack(pady=5, padx=10, fill="both", expand=True)
 
-        prop1_vars = []
+        def refresh_trade_hint():
+            player1 = session["player1"]
+            player2 = session["player2"]
+            if player1 is None or player2 is None:
+                text = "Elige los dos jugadores del trato."
+            elif player1 is player2:
+                text = "Elige dos jugadores distintos."
+            else:
+                text = (f"Verde (1): aporta {player1.name}   ·   "
+                        f"Dorado (2): aporta {player2.name}")
+            if session["legend"] is not None:
+                session["legend"].configure(text=text)
+            if player1 is None or player2 is None or player1 is player2:
+                self._set_trade_status(text)
+                return
+            self._set_trade_status(
+                "Haz clic en una propiedad del tablero o en la lista.")
 
         def update_player1_props(*args):
             for widget in prop1_frame.winfo_children():
                 widget.destroy()
-            prop1_vars.clear()
-
-            player_name = player1_var.get()
-            if player_name:
-                player = next(
-                    (p for p in self.game.players if p.name == player_name), None)
-                if player and player.properties:
-                    for prop in player.properties:
-                        var = tk.BooleanVar()
-                        prop1_vars.append((var, prop))
-                        cb = ctk.CTkCheckBox(
-                            prop1_frame,
-                            text=f"{prop.name} (${prop.price})",
-                            variable=var,
-                            font=ctk.CTkFont(family=FONT_UI, size=10),
-                            text_color=INK,
-                            fg_color=BTN_GREEN,
-                            hover_color=BTN_GREEN_HOVER,
-                            border_color=GOLD_DARK,
-                        )
-                        cb.pack(anchor="w", pady=2, padx=5)
+            session["vars1"] = {}
+            player = self._find_trade_player(player1_var.get())
+            session["player1"] = player
+            if player and player.properties:
+                for prop in sorted(
+                        player.properties, key=lambda item: item.position):
+                    var = tk.BooleanVar()
+                    session["vars1"][prop.position] = var
+                    cb = ctk.CTkCheckBox(
+                        prop1_frame,
+                        text=f"{prop.name} (${prop.price})",
+                        variable=var,
+                        command=self._draw_trade_highlights,
+                        font=ctk.CTkFont(family=FONT_UI, size=10),
+                        text_color=INK,
+                        fg_color=BTN_GREEN,
+                        hover_color=BTN_GREEN_HOVER,
+                        border_color=GOLD_DARK,
+                    )
+                    cb.pack(anchor="w", pady=2, padx=5)
+            refresh_trade_hint()
+            self._draw_trade_highlights()
 
         player1_var.trace('w', update_player1_props)
 
@@ -2958,32 +3159,31 @@ class MonopolyGUI:
         )
         prop2_frame.pack(pady=5, padx=10, fill="both", expand=True)
 
-        prop2_vars = []
-
         def update_player2_props(*args):
             for widget in prop2_frame.winfo_children():
                 widget.destroy()
-            prop2_vars.clear()
-
-            player_name = player2_var.get()
-            if player_name:
-                player = next(
-                    (p for p in self.game.players if p.name == player_name), None)
-                if player and player.properties:
-                    for prop in player.properties:
-                        var = tk.BooleanVar()
-                        prop2_vars.append((var, prop))
-                        cb = ctk.CTkCheckBox(
-                            prop2_frame,
-                            text=f"{prop.name} (${prop.price})",
-                            variable=var,
-                            font=ctk.CTkFont(family=FONT_UI, size=10),
-                            text_color=INK,
-                            fg_color=BTN_GREEN,
-                            hover_color=BTN_GREEN_HOVER,
-                            border_color=GOLD_DARK,
-                        )
-                        cb.pack(anchor="w", pady=2, padx=5)
+            session["vars2"] = {}
+            player = self._find_trade_player(player2_var.get())
+            session["player2"] = player
+            if player and player.properties:
+                for prop in sorted(
+                        player.properties, key=lambda item: item.position):
+                    var = tk.BooleanVar()
+                    session["vars2"][prop.position] = var
+                    cb = ctk.CTkCheckBox(
+                        prop2_frame,
+                        text=f"{prop.name} (${prop.price})",
+                        variable=var,
+                        command=self._draw_trade_highlights,
+                        font=ctk.CTkFont(family=FONT_UI, size=10),
+                        text_color=INK,
+                        fg_color=BTN_GREEN,
+                        hover_color=BTN_GREEN_HOVER,
+                        border_color=GOLD_DARK,
+                    )
+                    cb.pack(anchor="w", pady=2, padx=5)
+            refresh_trade_hint()
+            self._draw_trade_highlights()
 
         player2_var.trace('w', update_player2_props)
 
@@ -3005,30 +3205,63 @@ class MonopolyGUI:
         )
         money2_entry.pack(pady=(2, 10))
 
+        legend = ctk.CTkLabel(
+            dialog, text="",
+            font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
+            text_color=CREAM,
+        )
+        legend.pack(pady=(2, 0))
+        session["legend"] = legend
+
+        status = ctk.CTkLabel(
+            dialog, text="",
+            font=ctk.CTkFont(family=FONT_UI, size=9),
+            text_color=TEXT_DIM, wraplength=max(300, dialog_w - 60),
+        )
+        status.pack(pady=(2, 6), padx=20)
+        session["status"] = status
+
+        # Por defecto el jugador actual ofrece y el primero de los demás recibe.
+        current = None
+        if 0 <= self.game.current_player_index < len(self.game.players):
+            candidate = self.game.players[self.game.current_player_index]
+            if candidate in trade_players:
+                current = candidate
+        if current is None:
+            current = trade_players[0]
+        player1_var.set(current.name)
+        rival = next((p for p in trade_players if p is not current), None)
+        if rival is not None:
+            player2_var.set(rival.name)
+        else:
+            refresh_trade_hint()
+
         # Botones
         button_frame = ctk.CTkFrame(dialog, fg_color="transparent")
         button_frame.pack(pady=(0, 14))
 
         def on_trade():
-            player1_name = player1_var.get()
-            player2_name = player2_var.get()
+            player1 = session["player1"]
+            player2 = session["player2"]
 
-            if not player1_name or not player2_name:
+            if player1 is None or player2 is None:
                 messagebox.showwarning(
                     "Advertencia", "Selecciona ambos jugadores")
                 return
-
-            player1 = next(
-                (p for p in self.game.players if p.name == player1_name), None)
-            player2 = next(
-                (p for p in self.game.players if p.name == player2_name), None)
-            if player1 is None or player2 is None:
-                messagebox.showerror("Error", "Jugador no encontrado")
+            if player1 is player2:
+                messagebox.showwarning(
+                    "Advertencia", "Selecciona dos jugadores distintos")
                 return
 
-            # Obtener propiedades seleccionadas
-            props1 = [prop for var, prop in prop1_vars if var.get()]
-            props2 = [prop for var, prop in prop2_vars if var.get()]
+            # Propiedades seleccionadas desde la lista o desde el tablero.
+            props1 = [
+                self.game.properties[position]
+                for position, var in session["vars1"].items() if var.get()
+            ]
+            props2 = [
+                self.game.properties[position]
+                for position, var in session["vars2"].items() if var.get()
+            ]
 
             try:
                 money1 = money1_var.get()
@@ -3047,6 +3280,7 @@ class MonopolyGUI:
                 return
 
             # Actualizar visualización
+            self._end_trade_session()
             self.update_players_display()
             self.draw_board()
             self.draw_players_on_board()
@@ -3058,7 +3292,10 @@ class MonopolyGUI:
             dialog.destroy()
 
         def on_cancel():
+            self._end_trade_session()
             dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", on_cancel)
 
         trade_btn = ctk.CTkButton(
             button_frame,
@@ -3083,6 +3320,7 @@ class MonopolyGUI:
         cancel_btn.pack(side="right", padx=10)
 
         dialog.wait_window()
+        self._end_trade_session()
 
     def launch_training_visualizer(self):
         """Lanza entrenamiento directo en el tablero principal"""

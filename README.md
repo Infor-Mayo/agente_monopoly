@@ -68,7 +68,9 @@ venv\Scripts\python.exe main.py
    - **Hipotecar** / **Deshipotecar**: al levantar la hipoteca se paga el
      valor hipotecario (50 % del precio) más un 10 % de interés.
    - **Vender Casa**.
-   - **Intercambiar** propiedades y dinero.
+   - **Intercambiar** propiedades y dinero. Con la mesa de tratos abierta,
+     haz clic en tus propiedades del tablero para ofrecerlas (marcador verde)
+     y en las del rival para pedirlas (marcador dorado).
 4. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
 
 ### Reglas de turno y cárcel

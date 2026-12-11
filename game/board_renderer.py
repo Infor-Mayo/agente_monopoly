@@ -108,6 +108,16 @@ class BoardRenderer:
         x, y, w, h = self._square_coords(pos)
         return x + w / 2, y + h / 2
 
+    def position_at(self, x, y):
+        """Devuelve la casilla que contiene el punto (x, y), o ``None``."""
+        if not self.params:
+            return None
+        for pos in range(40):
+            px, py, pw, ph = self._square_coords(pos)
+            if px <= x < px + pw and py <= y < py + ph:
+                return pos
+        return None
+
     def _side_angle(self, pos):
         if 1 <= pos <= 9:
             return 0
