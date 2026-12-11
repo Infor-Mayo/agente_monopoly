@@ -1898,11 +1898,9 @@ class MonopolyGUI:
                         dice_roll=dice_roll)
 
     def _show_card_dialog(self, player, card_type, card, message):
-        if not player.is_human:
-            return
         dialog = ctk.CTkToplevel(self.root)
-        dialog.title(card_type.title())
-        dialog.geometry("540x430")
+        dialog.title(f"{card_type.title()} — {player.name}")
+        dialog.geometry("560x480")
         dialog.configure(fg_color=FELT_DEEP)
         dialog.transient(self.root)
         dialog.grab_set()
@@ -1912,7 +1910,19 @@ class MonopolyGUI:
             dialog, text="CARTA DE " + card_type,
             font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
             text_color=GOLD_LIGHT,
-        ).pack(pady=(18, 6))
+        ).pack(pady=(18, 2))
+
+        if player.is_human:
+            player_label = f"{player.name} · jugador"
+        elif getattr(player, "is_rl_agent", False):
+            player_label = f"{player.name} · agente RL"
+        else:
+            player_label = f"{player.name} · agente"
+        ctk.CTkLabel(
+            dialog, text=player_label,
+            font=ctk.CTkFont(family=FONT_UI, size=10),
+            text_color=TEXT_DIM,
+        ).pack(pady=(0, 8))
 
         card_face = ctk.CTkFrame(
             dialog, fg_color=PAPER, corner_radius=4,
@@ -1934,9 +1944,9 @@ class MonopolyGUI:
         rule.pack(pady=(0, 14))
 
         ctk.CTkLabel(
-            inner, text=card.get("text", ""),
+            inner, text=message or card.get("text", ""),
             font=ctk.CTkFont(family=FONT_DISPLAY, size=15),
-            text_color=INK, wraplength=370, justify="center",
+            text_color=INK, wraplength=390, justify="center",
         ).pack(padx=24, pady=(0, 12), fill="both", expand=True)
 
         ctk.CTkLabel(

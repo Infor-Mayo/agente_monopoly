@@ -332,6 +332,52 @@ def test_tax_deducts_and_bankrupts_without_negative_balance(gui, monkeypatch):
     assert other.bankrupt is False
 
 
+def test_agent_card_dialog_shows_card_and_result(gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.data import BOARD_PROPERTIES
+    from game.engine import Player
+
+    agent = Player(name="Agente", color="red", is_human=False,
+                   is_rl_agent=True)
+    human = Player(name="Ana", color="blue")
+    gui.game.players = [agent, human]
+    gui.game.current_player_index = 0
+    chance_pos = next(
+        pos for pos, data in BOARD_PROPERTIES.items()
+        if data["type"] == "chance")
+    card = {"text": "Carta de prueba", "action": "money", "amount": 50}
+
+    monkeypatch.setattr(gui.game, "draw_chance_card", lambda player: card)
+    monkeypatch.setattr(
+        gui.game, "process_card_action",
+        lambda player, drawn: f"{drawn['text']}\n\n¡Recibiste $50!")
+
+    texts = []
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def fake_wait(self):
+        labels = [w.cget("text") for w in walk(self)
+                  if isinstance(w, ctk.CTkLabel)]
+        texts.extend(labels)
+        button = next(
+            w for w in walk(self)
+            if isinstance(w, ctk.CTkButton)
+            and "Aceptar" in w.cget("text"))
+        button.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui.process_special_square(agent, chance_pos)
+
+    assert texts
+    assert any("Carta de prueba" in text for text in texts)
+    assert any("Agente" in text and "agente RL" in text for text in texts)
+
+
 def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
     import customtkinter as ctk
 
