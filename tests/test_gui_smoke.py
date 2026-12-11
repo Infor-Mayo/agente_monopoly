@@ -526,7 +526,8 @@ def test_trade_board_clicks_select_own_and_rival_properties(gui, monkeypatch):
         gui._on_board_click(SimpleNamespace(x=x, y=y))
 
     def fake_wait(self):
-        # Ana (jugadora actual) y Beto vienen preseleccionados.
+        # Ana queda fijada como jugador 1; Beto se elige al clicar su
+        # propiedad.
         click(1)  # Propiedad propia: se ofrece.
         click(6)  # Propiedad del rival: se pide.
         gui.root.update_idletasks()
@@ -558,6 +559,64 @@ def test_trade_board_clicks_select_own_and_rival_properties(gui, monkeypatch):
     assert gui.game.get_property_at_position(6).owner is p1
     assert gui.trade_session is None
     assert not gui.board_canvas.find_withtag("trade_mark")
+
+
+def test_trade_board_click_selects_the_clicked_owner_as_rival(
+        gui, monkeypatch):
+    import customtkinter as ctk
+    from types import SimpleNamespace
+
+    from game.engine import Player
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    p3 = Player(name="Carla", color="green")
+    gui.game.players = [p1, p2, p3]
+    gui.game.game_started = True
+    gui.game.current_player_index = 0
+    gui.game.buy_property(p1, 1)
+    gui.game.buy_property(p2, 6)
+    gui.game.buy_property(p3, 8)
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def click(position):
+        x, y = gui.renderer._get_center(position)
+        gui._on_board_click(SimpleNamespace(x=x, y=y))
+
+    state = {}
+
+    def fake_wait(self):
+        combos = [
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkComboBox)
+        ]
+        assert [combo.get() for combo in combos] == ["Ana", ""]
+
+        # Al clicar la propiedad de Carla, Carla pasa a ser el rival.
+        click(8)
+        gui.root.update_idletasks()
+        state["carla"] = [combo.get() for combo in combos]
+
+        # Al clicar la de Beto, el rival cambia a Beto.
+        click(6)
+        gui.root.update_idletasks()
+        state["beto"] = [combo.get() for combo in combos]
+
+        cancel = next(
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkButton)
+            and "Cancelar" in widget.cget("text"))
+        cancel.invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui.trade_dialog()
+
+    assert state["carla"] == ["Ana", "Carla"]
+    assert state["beto"] == ["Ana", "Beto"]
 
 
 def test_restore_controls_after_training_allows_new_setup(gui):

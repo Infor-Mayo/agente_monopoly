@@ -489,12 +489,15 @@ class MonopolyGUI:
             return
         self.toggle_trade_property(position)
 
-    def _new_trade_session(self):
+    def _new_trade_session(self, owner_player=None):
         """Crea el estado compartido entre el diálogo y los clics del tablero."""
         session = {
             "dialog": None,
+            "owner_player": owner_player,
             "player1": None,
             "player2": None,
+            "player1_var": None,
+            "player2_var": None,
             "vars1": {},
             "vars2": {},
             "legend": None,
@@ -527,6 +530,19 @@ class MonopolyGUI:
     def _find_trade_player(self, name):
         return next((p for p in self.game.players if p.name == name), None)
 
+    def _select_trade_player(self, slot, player):
+        """Fija un jugador en la mesa de tratos sin tocar las listas a mano."""
+        session = self.trade_session
+        if session is None or player is None:
+            return
+        var = session.get(f"player{slot}_var")
+        if var is None:
+            return
+        try:
+            var.set(player.name)
+        except tk.TclError:
+            pass
+
     def _set_trade_status(self, text):
         session = self.trade_session
         label = None if session is None else session.get("status")
@@ -540,38 +556,44 @@ class MonopolyGUI:
     def toggle_trade_property(self, position):
         """Marca o desmarca una propiedad del tablero para el trato abierto.
 
-        Devuelve ``True`` si la propiedad pertenece a alguno de los dos
-        jugadores del trato y se pudo cambiar su selección.
+        Si la propiedad es de un jugador que aún no está en la mesa, su dueño
+        pasa automáticamente a ser el rival del trato.
         """
         session = self.trade_session
         if session is None:
             return False
-        player1 = session["player1"]
-        player2 = session["player2"]
         prop = self.game.properties.get(position)
         if prop is None:
             return False
-        if player1 is None or player2 is None:
-            self._set_trade_status(
-                "Elige los dos jugadores antes de marcar propiedades.")
-            return False
-        if player1 is player2:
-            self._set_trade_status(
-                "Elige dos jugadores distintos para intercambiar.")
-            return False
-        if prop.owner is player1:
-            bucket = session["vars1"]
-        elif prop.owner is player2:
-            bucket = session["vars2"]
-        elif prop.owner is None:
+        if prop.owner is None:
             self._set_trade_status(
                 f"{prop.name} no tiene dueño y no puede intercambiarse.")
             return False
+
+        owner = prop.owner
+        player1 = session["player1"]
+        player2 = session["player2"]
+
+        if owner is player1:
+            bucket = session["vars1"]
+        elif owner is player2:
+            bucket = session["vars2"]
+        elif owner is session.get("owner_player"):
+            # El jugador que abrió la mesa recupera su lado del trato.
+            self._select_trade_player(1, owner)
+            bucket = session["vars1"]
         else:
+            # Al clicar la propiedad de otro jugador, ese pasa a ser el rival.
+            self._select_trade_player(2, owner)
+            bucket = session["vars2"]
+
+        player1 = session["player1"]
+        player2 = session["player2"]
+        if player1 is not None and player1 is player2:
             self._set_trade_status(
-                f"{prop.name} pertenece a {prop.owner.name}; el trato es "
-                f"entre {player1.name} y {player2.name}.")
+                "Elige dos jugadores distintos para intercambiar.")
             return False
+
         var = bucket.get(position)
         if var is None:
             self._set_trade_status(
@@ -580,7 +602,7 @@ class MonopolyGUI:
         var.set(not var.get())
         if var.get():
             self._set_trade_status(
-                f"{prop.name}: {prop.owner.name} la aporta al trato.")
+                f"{prop.name}: {owner.name} la aporta al trato.")
         else:
             self._set_trade_status(f"{prop.name}: selección quitada.")
         self._draw_trade_highlights()
@@ -3117,7 +3139,16 @@ class MonopolyGUI:
             max(0, screen_height - dialog_h))
         dialog.geometry(f"{dialog_w}x{dialog_h}+{dialog_x}+{dialog_y}")
 
-        session = self._new_trade_session()
+        trade_players = [p for p in self.game.players if not p.bankrupt]
+        current = None
+        if 0 <= self.game.current_player_index < len(self.game.players):
+            candidate = self.game.players[self.game.current_player_index]
+            if candidate in trade_players:
+                current = candidate
+        if current is None:
+            current = trade_players[0]
+
+        session = self._new_trade_session(owner_player=current)
         session["dialog"] = dialog
 
         # Título
@@ -3135,13 +3166,13 @@ class MonopolyGUI:
         ).pack(pady=(0, 4))
         ctk.CTkLabel(
             dialog,
-            text="Haz clic en las casillas del tablero para marcar propiedades.",
+            text="Clica tus propiedades (verde) y las del rival (dorado).",
             font=ctk.CTkFont(family=FONT_UI, size=10),
             text_color=TEXT_DIM,
         ).pack(pady=(0, 1))
         ctk.CTkLabel(
             dialog,
-            text="Mueve esta ventana si tapa alguna casilla.",
+            text="Al clicar una propiedad del rival, ese jugador pasa al trato.",
             font=ctk.CTkFont(family=FONT_UI, size=9),
             text_color=TEXT_DIM,
         ).pack(pady=(0, 8))
@@ -3149,8 +3180,6 @@ class MonopolyGUI:
         # Frame principal con dos columnas
         scroll_frame = ctk.CTkFrame(dialog, fg_color="transparent")
         scroll_frame.pack(pady=(0, 8), padx=20, fill="both", expand=True)
-
-        trade_players = [p for p in self.game.players if not p.bankrupt]
 
         # Jugador 1
         left_frame = ctk.CTkFrame(
@@ -3179,6 +3208,7 @@ class MonopolyGUI:
             dropdown_text_color=INK,
         )
         player1_combo.pack(pady=5, padx=10, fill="x")
+        session["player1_var"] = player1_var
 
         ctk.CTkLabel(
             left_frame,
@@ -3198,7 +3228,10 @@ class MonopolyGUI:
         def refresh_trade_hint():
             player1 = session["player1"]
             player2 = session["player2"]
-            if player1 is None or player2 is None:
+            if player1 is not None and player2 is None:
+                text = (f"Verde (1): aporta {player1.name}   ·   "
+                        "clica una propiedad del rival")
+            elif player1 is None or player2 is None:
                 text = "Elige los dos jugadores del trato."
             elif player1 is player2:
                 text = "Elige dos jugadores distintos."
@@ -3207,6 +3240,11 @@ class MonopolyGUI:
                         f"Dorado (2): aporta {player2.name}")
             if session["legend"] is not None:
                 session["legend"].configure(text=text)
+            if player1 is not None and player2 is None:
+                self._set_trade_status(
+                    "Clica en el tablero una propiedad del jugador con el "
+                    "que quieres comerciar.")
+                return
             if player1 is None or player2 is None or player1 is player2:
                 self._set_trade_status(text)
                 return
@@ -3286,6 +3324,7 @@ class MonopolyGUI:
             dropdown_text_color=INK,
         )
         player2_combo.pack(pady=5, padx=10, fill="x")
+        session["player2_var"] = player2_var
 
         ctk.CTkLabel(
             right_frame,
@@ -3364,20 +3403,9 @@ class MonopolyGUI:
         status.pack(pady=(2, 6), padx=20)
         session["status"] = status
 
-        # Por defecto el jugador actual ofrece y el primero de los demás recibe.
-        current = None
-        if 0 <= self.game.current_player_index < len(self.game.players):
-            candidate = self.game.players[self.game.current_player_index]
-            if candidate in trade_players:
-                current = candidate
-        if current is None:
-            current = trade_players[0]
+        # El jugador actual queda fijado; el rival se elige con un clic.
         player1_var.set(current.name)
-        rival = next((p for p in trade_players if p is not current), None)
-        if rival is not None:
-            player2_var.set(rival.name)
-        else:
-            refresh_trade_hint()
+        refresh_trade_hint()
 
         # Botones
         button_frame = ctk.CTkFrame(dialog, fg_color="transparent")

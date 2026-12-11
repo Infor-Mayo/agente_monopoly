@@ -70,7 +70,8 @@ venv\Scripts\python.exe main.py
    - **Vender Casa**.
    - **Intercambiar** propiedades y dinero. Con la mesa de tratos abierta,
      haz clic en tus propiedades del tablero para ofrecerlas (marcador verde)
-     y en las del rival para pedirlas (marcador dorado).
+     y en las del rival para pedirlas (marcador dorado). Al clicar una
+     propiedad, su dueño pasa automáticamente a ser el rival del trato.
 4. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
 
 Cuando un jugador paga a otro (alquiler, dinero en un trato o cartas que
