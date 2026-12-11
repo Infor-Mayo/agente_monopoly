@@ -168,6 +168,26 @@ def test_bankrupt_cleans_state_even_if_already_flagged(two_players):
     assert p1.properties == []
 
 
+def test_roll_for_first_player_rerolls_only_tied_players():
+    from game.engine import roll_for_first_player
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    p3 = Player(name="Carla", color="green")
+    values = iter([
+        4, 4, 1, 1, 3, 5,  # Primera ronda: Ana y Carla empatan a 8.
+        2, 3, 5, 5,        # Desempate: solo tiran Ana y Carla.
+    ])
+
+    winner, rounds = roll_for_first_player(
+        [p1, p2, p3], roll_die=lambda: next(values))
+
+    assert winner is p3
+    assert len(rounds) == 2
+    assert [player for player, _d1, _d2 in rounds[0]] == [p1, p2, p3]
+    assert [player for player, _d1, _d2 in rounds[1]] == [p1, p3]
+
+
 def test_reset_clears_players_properties_and_cards(two_players):
     game, p1, _p2 = two_players
     game.buy_property(p1, 1)

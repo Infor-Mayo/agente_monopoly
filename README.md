@@ -16,6 +16,8 @@ sobre el motor del juego.
 - Subastas por rondas con cuenta atrás tras la mejor puja cuando un jugador
   rechaza comprar una propiedad.
 - Intercambios de propiedades y dinero entre jugadores.
+- Tirada inicial de dados para decidir quién empieza; los empates se
+  desempatan solo entre los jugadores con la suma más alta.
 - Agentes RL que juegan solos, cargados desde `agents/*.pth`.
 - Entrenamiento visual en el tablero principal o por consola, con métricas de
   aprendizaje y estrategias detectadas por agente.
@@ -61,7 +63,9 @@ venv\Scripts\python.exe main.py
 
 1. Pulsa **Configurar Jugadores** y elige 2–10 jugadores.
 2. Marca como **Agente RL** los jugadores que quieras que controle la IA.
-3. Pulsa **Lanzar Dados** y usa los botones de acción:
+3. Pulsa **Iniciar Juego**: cada jugador lanza dos dados y empieza quien
+   saque la suma más alta. Si hay empate, solo los empatados vuelven a tirar.
+4. Pulsa **Lanzar Dados** y usa los botones de acción:
    - **Comprar** propiedad.
    - **Pasar** / rechazar compra (activa la subasta).
    - **Construir** casa u hotel.
@@ -72,7 +76,7 @@ venv\Scripts\python.exe main.py
      haz clic en tus propiedades del tablero para ofrecerlas (marcador verde)
      y en las del rival para pedirlas (marcador dorado). Al clicar una
      propiedad, su dueño pasa automáticamente a ser el rival del trato.
-4. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
+5. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
 
 Cuando un jugador paga a otro (alquiler, dinero en un trato o cartas que
 reparten efectivo), verás billetes volar desde la ficha del pagador hasta la

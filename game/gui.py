@@ -7,7 +7,13 @@ import customtkinter as ctk
 import tkinter as tk
 from tkinter import messagebox
 import random
-from .engine import MonopolyGame, Player, Property, PropertyType
+from .engine import (
+    MonopolyGame,
+    Player,
+    Property,
+    PropertyType,
+    roll_for_first_player,
+)
 from .data import BOARD_PROPERTIES
 from .board_renderer import BoardRenderer
 from .settings import Settings
@@ -916,10 +922,7 @@ class MonopolyGUI:
 
             dialog.destroy()
 
-            if self.game.players and not self.game.players[0].is_human:
-                self._schedule_agent_turn()
-            else:
-                self.roll_button.configure(state="normal")
+            self._start_game_with_roll()
 
             if model_warnings:
                 self.root.after(
@@ -1097,6 +1100,233 @@ class MonopolyGUI:
         else:
             status = "Tu turno · lanza los dados"
         self.turn_status_label.configure(text=status)
+
+    def _start_game_with_roll(self):
+        """Resuelve la tirada inicial que decide quién empieza la partida."""
+        players = [p for p in self.game.players if not p.bankrupt]
+        if not players:
+            return
+        self._disable_game_controls()
+        if len(players) == 1:
+            self._begin_first_turn(players[0])
+            return
+        winner, rounds = roll_for_first_player(players)
+        self._show_first_roll_dialog(winner, rounds)
+
+    def _begin_first_turn(self, winner):
+        """Da el turno inicial al ganador de la tirada de dados."""
+        if winner is None:
+            return
+        try:
+            self.game.current_player_index = self.game.players.index(winner)
+        except ValueError:
+            return
+        self.update_turn_display()
+        self._set_dice()
+        self.end_turn_button.configure(state="disabled")
+        self.roll_button.configure(state="disabled")
+        self.draw_players_on_board()
+        self.update_players_display()
+        if winner.is_human:
+            self._enable_human_controls()
+        else:
+            self._disable_game_controls()
+            self._schedule_agent_turn()
+
+    def _show_first_roll_dialog(self, winner, rounds):
+        """Anima la tirada inicial y arranca el turno del ganador."""
+        if winner is None:
+            return
+        if not rounds:
+            self._begin_first_turn(winner)
+            return
+
+        players = [p for p in self.game.players if not p.bankrupt]
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Tirada inicial")
+        dialog.configure(fg_color=FELT)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: None)
+
+        width = 520
+        height = min(720, 205 + 42 * len(players))
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        dialog.geometry(
+            f"{width}x{height}+{max(0, (screen_w - width) // 2)}"
+            f"+{max(0, (screen_h - height) // 2)}")
+
+        ctk.CTkLabel(
+            dialog, text="TIRADA INICIAL",
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=24, weight="bold"),
+            text_color=GOLD_LIGHT,
+        ).pack(pady=(18, 0))
+        ctk.CTkLabel(
+            dialog,
+            text="Cada jugador lanza dos dados. Quien saque la suma más "
+                 "alta empieza la partida.",
+            font=ctk.CTkFont(family=FONT_UI, size=10),
+            text_color=TEXT_DIM, wraplength=450, justify="center",
+        ).pack(pady=(3, 10))
+
+        table = ctk.CTkFrame(
+            dialog, fg_color=BG_MID, corner_radius=10,
+            border_width=1, border_color=WOOD_LIGHT)
+        table.pack(padx=24, pady=(0, 8), fill="both", expand=True)
+
+        rows = {}
+        for player in players:
+            row = ctk.CTkFrame(
+                table, fg_color=CREAM, corner_radius=7,
+                border_width=2, border_color=CREAM_DARK)
+            row.pack(fill="x", padx=10, pady=3)
+
+            ctk.CTkFrame(
+                row, width=13, height=13, corner_radius=7,
+                fg_color=player_hex(player.color),
+            ).pack(side="left", padx=(10, 7), pady=9)
+
+            name_label = ctk.CTkLabel(
+                row, text=player.name, width=160, anchor="w",
+                font=ctk.CTkFont(family=FONT_UI, size=11, weight="bold"),
+                text_color=INK)
+            name_label.pack(side="left")
+
+            canvas = tk.Canvas(
+                row, width=48, height=28, bg=CREAM, highlightthickness=0)
+            canvas.pack(side="left", padx=6)
+            draw_dice(canvas, 0, 0, size=16, gap=5, background=CREAM)
+
+            total = ctk.CTkLabel(
+                row, text="—", width=52,
+                font=ctk.CTkFont(
+                    family=FONT_DISPLAY, size=15, weight="bold"),
+                text_color=INK_SOFT)
+            total.pack(side="right", padx=12)
+
+            rows[id(player)] = {
+                "frame": row, "canvas": canvas, "total": total,
+            }
+
+        status = ctk.CTkLabel(
+            dialog, text="Preparando la tirada…",
+            font=ctk.CTkFont(family=FONT_UI, size=11, weight="bold"),
+            text_color=CREAM, wraplength=450, justify="center",
+        )
+        status.pack(pady=(0, 14))
+
+        generation = self._game_generation
+        finished = {"value": False}
+
+        def alive():
+            if finished["value"] or generation != self._game_generation:
+                return False
+            try:
+                return bool(dialog.winfo_exists())
+            except tk.TclError:
+                return False
+
+        def highlight(player, active):
+            row = rows.get(id(player))
+            if row is None:
+                return
+            row["frame"].configure(
+                border_color=GOLD if active else CREAM_DARK)
+
+        def settle(player, dice1, dice2):
+            row = rows.get(id(player))
+            if row is None:
+                return 0
+            draw_dice(row["canvas"], dice1, dice2, size=16, gap=5,
+                      background=CREAM)
+            total = dice1 + dice2
+            row["total"].configure(text=str(total))
+            return total
+
+        def finish():
+            if finished["value"]:
+                return
+            finished["value"] = True
+            try:
+                dialog.grab_release()
+            except tk.TclError:
+                pass
+            dialog.destroy()
+            self._begin_first_turn(winner)
+
+        def end_round(round_index):
+            if not alive():
+                return
+            entries = rounds[round_index]
+            best = max(dice1 + dice2 for _, dice1, dice2 in entries)
+            leaders = [player for player, dice1, dice2 in entries
+                       if dice1 + dice2 == best]
+            if round_index == len(rounds) - 1 and len(leaders) == 1:
+                champion = leaders[0]
+                row = rows.get(id(champion))
+                if row is not None:
+                    row["frame"].configure(
+                        fg_color=GOLD_LIGHT, border_color=GOLD_DARK)
+                status.configure(
+                    text=f"¡{champion.name} empieza la partida "
+                         f"con {best}!")
+                self.root.after(1400, finish)
+                return
+            if round_index == len(rounds) - 1:
+                champion = (winner if any(p is winner for p in leaders)
+                            else leaders[0])
+                status.configure(
+                    text=f"¡{champion.name} empieza la partida!")
+                self.root.after(1400, finish)
+                return
+            names = " y ".join(player.name for player in leaders)
+            status.configure(
+                text=f"Empate a {best} entre {names}. Tiran de nuevo…")
+            for player in leaders:
+                row = rows.get(id(player))
+                if row is None:
+                    continue
+                row["total"].configure(text="—")
+                draw_dice(row["canvas"], 0, 0, size=16, gap=5,
+                          background=CREAM)
+                highlight(player, False)
+            self.root.after(
+                1000, lambda: play_entry(round_index + 1, 0))
+
+        def play_entry(round_index, entry_index):
+            if not alive():
+                return
+            entries = rounds[round_index]
+            if entry_index >= len(entries):
+                end_round(round_index)
+                return
+            player, dice1, dice2 = entries[entry_index]
+            highlight(player, True)
+            status.configure(text=f"{player.name} lanza los dados…")
+            step = {"value": 0}
+
+            def flicker():
+                if not alive():
+                    return
+                if step["value"] < 4:
+                    show1 = random.randint(1, 6)
+                    show2 = random.randint(1, 6)
+                    settle(player, show1, show2)
+                    step["value"] += 1
+                    self.root.after(55, flicker)
+                    return
+                total = settle(player, dice1, dice2)
+                status.configure(
+                    text=f"{player.name}: {dice1} + {dice2} = {total}")
+                highlight(player, False)
+                self.root.after(
+                    240, lambda: play_entry(round_index, entry_index + 1))
+
+            flicker()
+
+        play_entry(0, 0)
 
     # ------------------------------------------------------------------
     # Control de turnos automáticos de agentes

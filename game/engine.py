@@ -11,6 +11,35 @@ from enum import Enum
 from .data import BOARD_PROPERTIES, CHANCE_CARDS, COMMUNITY_CHEST_CARDS, GAME_CONFIG
 
 
+def roll_for_first_player(players, roll_die=None):
+    """Decide quién empieza lanzando dos dados por jugador.
+
+    Si varios jugadores empatan a la suma más alta, solo ellos vuelven a
+    tirar. Devuelve ``(ganador, rondas)``; cada ronda es una lista de
+    ``(jugador, dado1, dado2)`` para poder animar las tiradas en la GUI.
+    """
+    if roll_die is None:
+        def roll_die():
+            return random.randint(1, 6)
+
+    contenders = [p for p in players if not getattr(p, "bankrupt", False)]
+    if not contenders:
+        return None, []
+    if len(contenders) == 1:
+        return contenders[0], []
+
+    rounds = []
+    while True:
+        rolls = [(player, roll_die(), roll_die()) for player in contenders]
+        rounds.append(rolls)
+        best = max(dice1 + dice2 for _, dice1, dice2 in rolls)
+        leaders = [player for player, dice1, dice2 in rolls
+                   if dice1 + dice2 == best]
+        if len(leaders) == 1:
+            return leaders[0], rounds
+        contenders = leaders
+
+
 class PropertyType(Enum):
     STREET = "street"
     RAILROAD = "railroad"

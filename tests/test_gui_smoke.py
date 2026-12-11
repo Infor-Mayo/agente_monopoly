@@ -808,6 +808,9 @@ def test_setup_dialog_starts_two_player_game(gui, monkeypatch, tmp_path):
     gui.settings = Settings(tmp_path / "settings.json")
     gui.settings.set("last_num_players", 2)
     monkeypatch.setattr(ctk.CTkToplevel, "wait_window", lambda self: None)
+    monkeypatch.setattr(
+        gui, "_show_first_roll_dialog",
+        lambda winner, rounds: gui._begin_first_turn(winner))
     gui.setup_players()
     gui.root.update_idletasks()
 
@@ -830,6 +833,35 @@ def test_setup_dialog_starts_two_player_game(gui, monkeypatch, tmp_path):
     assert gui.game.game_started is True
     assert len(gui.game.players) == 2
     assert all(player.is_human for player in gui.game.players)
+    assert gui.roll_button.cget("state") == "normal"
+
+
+def test_initial_roll_starts_with_the_highest_player(gui, monkeypatch):
+    from game.engine import Player
+
+    p1 = Player(name="Ana", color="red")
+    p2 = Player(name="Beto", color="blue")
+    p3 = Player(name="Carla", color="green")
+    gui.game.players = [p1, p2, p3]
+    gui.game.game_started = True
+    rounds = [[(p1, 2, 3), (p2, 5, 6), (p3, 1, 1)]]
+
+    monkeypatch.setattr(
+        "game.gui.roll_for_first_player",
+        lambda players: (p2, rounds))
+    shown = {}
+
+    def fake_dialog(winner, data):
+        shown["winner"] = winner
+        shown["rounds"] = data
+
+    monkeypatch.setattr(gui, "_show_first_roll_dialog", fake_dialog)
+    gui._start_game_with_roll()
+
+    assert shown == {"winner": p2, "rounds": rounds}
+
+    gui._begin_first_turn(p2)
+    assert gui.game.current_player_index == 1
     assert gui.roll_button.cget("state") == "normal"
 
 
