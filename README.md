@@ -14,8 +14,11 @@ sobre el motor del juego.
 - Compra, alquiler, ferrocarriles, servicios, cárcel, impuestos y cartas.
 - Casas y hoteles, hipotecas y deshipotecas, venta de casas.
 - Subastas por rondas con cuenta atrás tras la mejor puja cuando un jugador
-  rechaza comprar una propiedad.
+  rechaza comprar una propiedad. En la GUI el cierre tarda 25 s, se reinicia
+  al escribir y ofrece botones «Siguiente 10» y «Siguiente 100».
 - Intercambios de propiedades y dinero entre jugadores.
+- Avisos y confirmaciones con tarjetas temáticas de Monopoly en lugar de
+  ventanas nativas del sistema.
 - Tirada inicial de dados para decidir quién empieza; los empates se
   desempatan solo entre los jugadores con la suma más alta.
 - Agentes RL que juegan solos, cargados desde `agents/*.pth`.
@@ -235,6 +238,9 @@ features y 10 acciones:
 - **Subastas:** cuando un agente decide no comprar, la propiedad se subasta.
   Cada agente elige una puja entre opciones legales que nunca tocan su colchón
   de efectivo. La recompensa penaliza pagar por encima del precio de lista.
+  En la GUI, la tarjeta de subasta permite escribir el importe, redondearlo
+  con los botones «Siguiente 10» o «Siguiente 100» y reinicia el contador de
+  25 segundos con cada tecla para que dé tiempo a pujar.
 - **Comercio:** cada `--trade-every` turnos un agente propone un trato para
   conseguir una propiedad que le falta y completar un color. Puede ofrecer
   dinero, una propiedad o ambos; el socio acepta si no pierde patrimonio y

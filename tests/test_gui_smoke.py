@@ -90,9 +90,8 @@ def test_gui_draws_ten_players_without_error(gui):
 
 def test_new_game_resets_and_reenables_setup(gui, monkeypatch):
     from game.engine import Player
-    from game import gui as gui_module
 
-    monkeypatch.setattr(gui_module.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(gui, "_ask_confirm", lambda *a, **k: True)
     player = Player(name="Ana", color="red")
     gui.game.players = [player]
     gui.game.game_started = True
@@ -143,7 +142,6 @@ def test_agent_auction_applies_human_bid_once(gui, monkeypatch):
     import customtkinter as ctk
 
     from game.engine import Player
-    from game import gui as gui_module
 
     agent = Player(name="Agente", color="red", is_human=False,
                    is_rl_agent=True)
@@ -152,8 +150,7 @@ def test_agent_auction_applies_human_bid_once(gui, monkeypatch):
     gui.game.game_started = True
     prop = gui.game.get_property_at_position(1)
 
-    monkeypatch.setattr(gui_module.messagebox, "showinfo",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
 
     def walk(widget):
         yield widget
@@ -191,7 +188,6 @@ def test_auction_auto_closes_after_countdown(gui, monkeypatch):
     import customtkinter as ctk
 
     from game.engine import Player
-    from game import gui as gui_module
 
     agent = Player(name="Agente", color="red", is_human=False,
                    is_rl_agent=True)
@@ -201,8 +197,7 @@ def test_auction_auto_closes_after_countdown(gui, monkeypatch):
     prop = gui.game.get_property_at_position(1)
     monkeypatch.setattr(gui, "auction_wait_seconds", 1, raising=False)
 
-    monkeypatch.setattr(gui_module.messagebox, "showinfo",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
 
     def fake_wait(dialog):
         deadline = time.time() + 1.8
@@ -222,9 +217,62 @@ def test_auction_auto_closes_after_countdown(gui, monkeypatch):
     assert agent.money == 1500 - int(prop.price * 0.5)
 
 
+def test_auction_dialog_adds_quick_bids_and_a_longer_timer(gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.engine import Player
+
+    agent = Player(name="Agente", color="red", is_human=False,
+                   is_rl_agent=True)
+    human = Player(name="Ana", color="blue")
+    gui.game.players = [agent, human]
+    gui.game.game_started = True
+    prop = gui.game.get_property_at_position(1)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    captured = {}
+
+    def fake_wait(self):
+        self.update_idletasks()
+        labels = []
+        for widget in walk(self):
+            if not isinstance(widget, ctk.CTkLabel):
+                continue
+            text = widget.cget("text")
+            variable = widget.cget("textvariable")
+            if variable:
+                text = self.getvar(variable)
+            labels.append(text or "")
+        captured["countdown"] = next(
+            text for text in labels if text.startswith("Cierre automático"))
+        buttons = [w for w in walk(self)
+                   if isinstance(w, ctk.CTkButton)]
+        captured["quick"] = [w.cget("text") for w in buttons
+                             if w.cget("text").startswith("Siguiente")]
+        next(w for w in buttons
+             if w.cget("text") == "Siguiente 100").invoke()
+        entry = next(w for w in walk(self)
+                     if isinstance(w, ctk.CTkEntry))
+        captured["bid"] = entry.get()
+        next(w for w in buttons
+             if "Cerrar Subasta" in w.cget("text")).invoke()
+
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui._start_auction(prop)
+
+    assert captured["quick"] == ["Siguiente 10", "Siguiente 100"]
+    assert captured["bid"] == "100"
+    assert captured["countdown"].startswith("Cierre automático en 25")
+    assert prop.owner is human
+
+
 def test_build_sell_mortgage_actions_keep_state_consistent(gui, monkeypatch):
     from game.engine import Player
-    from game import gui as gui_module
 
     class Dialog:
         def __init__(self):
@@ -233,10 +281,7 @@ def test_build_sell_mortgage_actions_keep_state_consistent(gui, monkeypatch):
         def destroy(self):
             self.destroyed = True
 
-    monkeypatch.setattr(gui_module.messagebox, "showinfo",
-                        lambda *a, **k: None)
-    monkeypatch.setattr(gui_module.messagebox, "showerror",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
     monkeypatch.setattr(gui, "sell_house_dialog", lambda: None)
     monkeypatch.setattr(gui, "mortgage_dialog", lambda: None)
 
@@ -306,10 +351,8 @@ def test_card_landing_charges_double_railroad_and_utility_dice(gui):
 
 def test_tax_deducts_and_bankrupts_without_negative_balance(gui, monkeypatch):
     from game.engine import Player
-    from game import gui as gui_module
 
-    monkeypatch.setattr(gui_module.messagebox, "showinfo",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
     payer = Player(name="Ana", color="red", is_human=False)
     other = Player(name="Beto", color="blue", is_human=False)
     gui.game.players = [payer, other]
@@ -428,11 +471,87 @@ def test_agent_rent_payment_animates_collected_amount(gui, monkeypatch):
     assert calls == [(payer, owner, rent)]
 
 
+def test_human_tax_dialog_is_styled_and_pays(gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.engine import Player
+    from game.ui_theme import BTN_GREEN, FELT_DEEP
+
+    payer = Player(name="Ana", color="red", is_human=True)
+    other = Player(name="Beto", color="blue", is_human=True)
+    gui.game.players = [payer, other]
+    gui.game.current_player_index = 0
+    payer.money = 500
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    captured = {}
+
+    def fake_wait(self):
+        self.update_idletasks()
+        captured["labels"] = " ".join(
+            widget.cget("text") for widget in walk(self)
+            if isinstance(widget, ctk.CTkLabel))
+        captured["title"] = self.title()
+        captured["bg"] = self.cget("fg_color")
+        button = next(
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkButton)
+            and "Pagar impuestos" in widget.cget("text"))
+        captured["button_color"] = button.cget("fg_color")
+        button.invoke()
+
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui.process_special_square(payer, 4)
+
+    assert payer.money == 300
+    assert "IMPUESTO SOBRE LA RENTA" in captured["labels"]
+    assert "$200" in captured["labels"]
+    assert "Impuesto sobre la Renta" in captured["title"]
+    assert captured["bg"] == FELT_DEEP
+    assert captured["button_color"] == BTN_GREEN
+
+
+def test_human_tax_dialog_bankrupts_when_unaffordable(gui, monkeypatch):
+    import customtkinter as ctk
+
+    from game.engine import Player
+
+    payer = Player(name="Ana", color="red", is_human=True)
+    other = Player(name="Beto", color="blue", is_human=True)
+    gui.game.players = [payer, other]
+    gui.game.current_player_index = 0
+    payer.money = 100
+
+    def walk(widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from walk(child)
+
+    def fake_wait(self):
+        self.update_idletasks()
+        button = next(
+            widget for widget in walk(self)
+            if isinstance(widget, ctk.CTkButton)
+            and "Pagar impuestos" in widget.cget("text"))
+        button.invoke()
+
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
+    monkeypatch.setattr(ctk.CTkToplevel, "wait_window", fake_wait)
+    gui.process_special_square(payer, 4)
+
+    assert payer.bankrupt is True
+    assert payer.money == 0
+
+
 def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
     import customtkinter as ctk
 
     from game.engine import Player
-    from game import gui as gui_module
 
     p1 = Player(name="Ana", color="red")
     p2 = Player(name="Beto", color="blue")
@@ -446,10 +565,7 @@ def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
     p1_money = p1.money
     p2_money = p2.money
 
-    monkeypatch.setattr(gui_module.messagebox, "showinfo",
-                        lambda *a, **k: None)
-    monkeypatch.setattr(gui_module.messagebox, "showerror",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
 
     def walk(widget):
         yield widget
@@ -547,7 +663,6 @@ def test_trade_board_clicks_select_own_and_rival_properties(gui, monkeypatch):
     from types import SimpleNamespace
 
     from game.engine import Player
-    from game import gui as gui_module
 
     p1 = Player(name="Ana", color="red")
     p2 = Player(name="Beto", color="blue")
@@ -559,9 +674,7 @@ def test_trade_board_clicks_select_own_and_rival_properties(gui, monkeypatch):
     for position in (6, 8):
         gui.game.buy_property(p2, position)
 
-    for name in ("showinfo", "showwarning", "showerror"):
-        monkeypatch.setattr(gui_module.messagebox, name,
-                            lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
 
     def walk(widget):
         yield widget
@@ -970,7 +1083,6 @@ def test_human_doubles_allow_extra_roll(gui, monkeypatch):
 
 def test_third_double_sends_to_jail_without_moving(gui, monkeypatch):
     from game.engine import Player
-    from game import gui as gui_module
 
     p1 = Player(name="Ana", color="red")
     p2 = Player(name="Beto", color="blue")
@@ -980,8 +1092,7 @@ def test_third_double_sends_to_jail_without_moving(gui, monkeypatch):
     p1.position = 5
     gui.game.register_doubles(1, 1)
     gui.game.register_doubles(2, 2)
-    monkeypatch.setattr(gui_module.messagebox, "showwarning",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
 
     def fail_move(*_args, **_kwargs):
         raise AssertionError("el tercer doble no debe mover la ficha")
@@ -997,7 +1108,6 @@ def test_third_double_sends_to_jail_without_moving(gui, monkeypatch):
 
 def test_jail_failed_roll_keeps_player_and_ends_turn(gui, monkeypatch):
     from game.engine import Player
-    from game import gui as gui_module
 
     p1 = Player(name="Ana", color="red")
     p2 = Player(name="Beto", color="blue")
@@ -1005,8 +1115,7 @@ def test_jail_failed_roll_keeps_player_and_ends_turn(gui, monkeypatch):
     gui.game.game_started = True
     gui.game.current_player_index = 0
     gui.game.send_to_jail(p1)
-    monkeypatch.setattr(gui_module.messagebox, "showwarning",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
 
     gui.handle_jail_turn(p1, 1, 2)
 
@@ -1018,7 +1127,6 @@ def test_jail_failed_roll_keeps_player_and_ends_turn(gui, monkeypatch):
 
 def test_jail_double_exit_moves_without_extra_roll(gui, monkeypatch):
     from game.engine import Player
-    from game import gui as gui_module
 
     p1 = Player(name="Ana", color="red")
     p2 = Player(name="Beto", color="blue")
@@ -1026,9 +1134,7 @@ def test_jail_double_exit_moves_without_extra_roll(gui, monkeypatch):
     gui.game.game_started = True
     gui.game.current_player_index = 0
     gui.game.send_to_jail(p1)
-    for name in ("showinfo", "showwarning", "showerror"):
-        monkeypatch.setattr(gui_module.messagebox, name,
-                            lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
     monkeypatch.setattr(gui, "process_landing", lambda *a, **k: None)
 
     gui.handle_jail_turn(p1, 3, 3)
@@ -1050,9 +1156,7 @@ def test_jail_payment_moves_without_extra_roll(gui, monkeypatch):
     gui.game.current_player_index = 0
     gui.game.send_to_jail(p1)
     p1.money = 1500
-    for name in ("showinfo", "showwarning", "showerror"):
-        monkeypatch.setattr(gui_module.messagebox, name,
-                            lambda *a, **k: None)
+    monkeypatch.setattr(gui, "_show_notice", lambda *a, **k: None)
     monkeypatch.setattr(gui, "_ask_jail_choice", lambda player: "pay")
     monkeypatch.setattr(gui, "animate_dice", False)
     monkeypatch.setattr(gui_module.random, "randint", lambda *_a: 3)
@@ -1075,12 +1179,8 @@ def test_jail_payment_moves_without_extra_roll(gui, monkeypatch):
 def test_main_dialogs_can_be_built(gui, monkeypatch):
     import customtkinter as ctk
     from game.engine import Player
-    from game import gui as gui_module
 
     monkeypatch.setattr(ctk.CTkToplevel, "wait_window", lambda self: None)
-    for name in ("showinfo", "showwarning", "showerror"):
-        monkeypatch.setattr(gui_module.messagebox, name,
-                            lambda *a, **k: True)
 
     player = Player(name="Ana", color="red")
     other = Player(name="Beto", color="blue")

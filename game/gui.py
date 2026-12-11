@@ -5,7 +5,6 @@ Interfaz gráfica para el juego Monopoly
 
 import customtkinter as ctk
 import tkinter as tk
-from tkinter import messagebox
 import random
 from .engine import (
     MonopolyGame,
@@ -644,18 +643,223 @@ class MonopolyGUI:
             bx, by, text=badge, fill=PAPER,
             font=("Arial", 7, "bold"), tags="trade_mark")
 
+    def _notice_parent(self):
+        """Devuelve la ventana modal activa o la raíz de la aplicación."""
+        try:
+            grabbed = self.root.grab_current()
+        except tk.TclError:
+            grabbed = None
+        if grabbed is not None:
+            try:
+                if grabbed.winfo_exists():
+                    return grabbed
+            except tk.TclError:
+                pass
+        return self.root
+
+    def _center_dialog(self, dialog, base_w, base_h, bottom_margin=94):
+        """Centra una tarjeta teniendo en cuenta el escalado de Windows."""
+        scale = ctk.ScalingTracker.get_window_scaling(dialog) or 1.0
+        actual_w = round(base_w * scale)
+        actual_h = round(base_h * scale)
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        dialog_x = max(0, (screen_w - actual_w) // 2)
+        dialog_y = max(
+            0, min((screen_h - actual_h) // 2,
+                   screen_h - actual_h - bottom_margin))
+        dialog.geometry(f"{base_w}x{base_h}+{dialog_x}+{dialog_y}")
+
+    def _show_notice(self, title, message, kind="info", parent=None,
+                     button_text="Aceptar"):
+        """Sustituye los avisos nativos por una tarjeta de Monopoly."""
+        parent = parent or self._notice_parent()
+        try:
+            previous_grab = self.root.grab_current()
+        except tk.TclError:
+            previous_grab = None
+
+        accents = {
+            "info": (GOLD_DARK, BTN_GOLD_HOVER, "i", "AVISO DE LA MESA"),
+            "success": (BTN_GREEN, BTN_GREEN_HOVER, "✓",
+                        "OPERACIÓN COMPLETADA"),
+            "warning": (BTN_ORANGE, BTN_ORANGE_HOVER, "!",
+                        "ATENCIÓN"),
+            "error": (BTN_RED, BTN_RED_HOVER, "✕", "NO SE PUDO COMPLETAR"),
+        }
+        accent, hover, symbol, heading = accents.get(
+            kind, accents["info"])
+
+        dialog = ctk.CTkToplevel(parent)
+        dialog.title(title)
+        dialog.configure(fg_color=FELT_DEEP)
+        dialog.transient(parent)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        self._center_dialog(dialog, 540, 360)
+
+        ctk.CTkLabel(
+            dialog, text=heading,
+            font=ctk.CTkFont(family=FONT_UI, size=9, weight="bold"),
+            text_color=GOLD_LIGHT,
+        ).pack(pady=(14, 2))
+
+        card = ctk.CTkFrame(
+            dialog, fg_color=PAPER, corner_radius=8,
+            border_width=2, border_color=accent)
+        card.pack(fill="both", expand=True, padx=36, pady=(0, 12))
+
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=18, pady=14)
+
+        ctk.CTkLabel(
+            inner, text=symbol, width=42, height=42, corner_radius=21,
+            fg_color=accent, text_color=PAPER,
+            font=ctk.CTkFont(family=FONT_UI, size=18, weight="bold"),
+        ).pack(pady=(0, 6))
+
+        ctk.CTkLabel(
+            inner, text=title,
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=20, weight="bold"),
+            text_color=INK, wraplength=420, justify="center",
+        ).pack()
+
+        ctk.CTkFrame(inner, fg_color=accent, height=2, width=90).pack(
+            pady=(6, 8))
+
+        ctk.CTkLabel(
+            inner, text=message,
+            font=ctk.CTkFont(family=FONT_UI, size=11),
+            text_color=INK, wraplength=420, justify="left", anchor="w",
+        ).pack(fill="both", expand=True, anchor="w")
+
+        def close():
+            try:
+                dialog.destroy()
+            finally:
+                if previous_grab is not None:
+                    try:
+                        if previous_grab.winfo_exists():
+                            previous_grab.grab_set()
+                    except tk.TclError:
+                        pass
+
+        ctk.CTkButton(
+            inner, text=button_text, command=close,
+            fg_color=accent, hover_color=hover,
+            font=ctk.CTkFont(family=FONT_UI, size=12, weight="bold"),
+            height=38, corner_radius=6,
+        ).pack(side="bottom", fill="x", pady=(10, 0))
+
+        dialog.protocol("WM_DELETE_WINDOW", close)
+        dialog.bind("<Return>", lambda _event: close())
+        dialog.bind("<Escape>", lambda _event: close())
+        dialog.wait_window()
+
+    def _ask_confirm(self, title, message, kind="question", parent=None,
+                     yes_text="Sí", no_text="Cancelar"):
+        """Confirmación con tarjeta temática; devuelve True o False."""
+        parent = parent or self._notice_parent()
+        try:
+            previous_grab = self.root.grab_current()
+        except tk.TclError:
+            previous_grab = None
+
+        accent = BTN_GREEN if kind == "success" else GOLD_DARK
+        hover = BTN_GREEN_HOVER if kind == "success" else BTN_GOLD_HOVER
+
+        dialog = ctk.CTkToplevel(parent)
+        dialog.title(title)
+        dialog.configure(fg_color=FELT_DEEP)
+        dialog.transient(parent)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        self._center_dialog(dialog, 540, 340)
+
+        ctk.CTkLabel(
+            dialog, text="CONFIRMACIÓN",
+            font=ctk.CTkFont(family=FONT_UI, size=9, weight="bold"),
+            text_color=GOLD_LIGHT,
+        ).pack(pady=(14, 2))
+
+        card = ctk.CTkFrame(
+            dialog, fg_color=PAPER, corner_radius=8,
+            border_width=2, border_color=GOLD_DARK)
+        card.pack(fill="both", expand=True, padx=36, pady=(0, 12))
+
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=18, pady=14)
+
+        ctk.CTkLabel(
+            inner, text="?", width=42, height=42, corner_radius=21,
+            fg_color=GOLD_DARK, text_color=PAPER,
+            font=ctk.CTkFont(family=FONT_UI, size=20, weight="bold"),
+        ).pack(pady=(0, 6))
+
+        ctk.CTkLabel(
+            inner, text=title,
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=20, weight="bold"),
+            text_color=INK, wraplength=420, justify="center",
+        ).pack()
+
+        ctk.CTkFrame(inner, fg_color=GOLD_DARK, height=2, width=90).pack(
+            pady=(6, 8))
+
+        ctk.CTkLabel(
+            inner, text=message,
+            font=ctk.CTkFont(family=FONT_UI, size=11),
+            text_color=INK, wraplength=420, justify="left", anchor="w",
+        ).pack(fill="both", expand=True, anchor="w")
+
+        result = [False]
+
+        def finish(value):
+            result[0] = value
+            try:
+                dialog.destroy()
+            finally:
+                if previous_grab is not None:
+                    try:
+                        if previous_grab.winfo_exists():
+                            previous_grab.grab_set()
+                    except tk.TclError:
+                        pass
+
+        buttons = ctk.CTkFrame(inner, fg_color="transparent")
+        buttons.pack(side="bottom", fill="x", pady=(12, 0))
+        ctk.CTkButton(
+            buttons, text=no_text, command=lambda: finish(False),
+            fg_color=BTN_GRAY, hover_color=BTN_GRAY_HOVER,
+            font=ctk.CTkFont(family=FONT_UI, size=12, weight="bold"),
+            height=38, corner_radius=6,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 5))
+        ctk.CTkButton(
+            buttons, text=yes_text, command=lambda: finish(True),
+            fg_color=accent, hover_color=hover,
+            font=ctk.CTkFont(family=FONT_UI, size=12, weight="bold"),
+            height=38, corner_radius=6,
+        ).pack(side="right", fill="x", expand=True, padx=(5, 0))
+
+        dialog.protocol("WM_DELETE_WINDOW", lambda: finish(False))
+        dialog.bind("<Return>", lambda _event: finish(True))
+        dialog.bind("<Escape>", lambda _event: finish(False))
+        dialog.wait_window()
+        return result[0]
+
     def new_game(self):
         """Reinicia la partida y deja la app lista para configurar otra."""
         if self._training_active:
-            messagebox.showwarning(
+            self._show_notice(
                 "Entrenamiento en curso",
-                "Detén el entrenamiento antes de iniciar una partida nueva.")
+                "Detén el entrenamiento antes de iniciar una partida nueva.",
+                "warning")
             return
         if self.trade_session is not None:
             self._close_trade_session()
         if self.game.game_started and self.game.players:
-            if not messagebox.askyesno(
-                    "Nuevo Juego", "¿Reiniciar la partida actual?"):
+            if not self._ask_confirm(
+                    "Nuevo Juego", "¿Reiniciar la partida actual?",
+                    yes_text="Reiniciar"):
                 return
 
         self._game_generation += 1
@@ -927,9 +1131,10 @@ class MonopolyGUI:
             if model_warnings:
                 self.root.after(
                     150,
-                    lambda: messagebox.showwarning(
+                    lambda: self._show_notice(
                         "Agentes RL",
-                        "\n".join(model_warnings[:6])))
+                        "\n".join(model_warnings[:6]),
+                        "warning"))
 
         def on_cancel():
             dialog.destroy()
@@ -1529,11 +1734,11 @@ class MonopolyGUI:
                 pay_fine=(choice == "pay"),
                 use_card=(choice == "card"))
             if not success:
-                messagebox.showerror("Cárcel", msg)
+                self._show_notice("Cárcel", msg, "error")
                 self.roll_button.configure(state="disabled")
                 self.end_turn_button.configure(state="normal")
                 return
-            messagebox.showinfo("Libre", msg)
+            self._show_notice("Libre", msg, "success")
             self.update_players_display()
             self.update_turn_display()
             self.roll_button.configure(state="disabled")
@@ -1706,7 +1911,7 @@ class MonopolyGUI:
                 message = (f"{current_player.name} sacó 3 dobles seguidos: "
                            "va a la cárcel sin moverse")
                 if current_player.is_human:
-                    messagebox.showwarning("Tres dobles", message)
+                    self._show_notice("Tres dobles", message, "warning")
                     self.update_players_display()
                     self.draw_players_on_board()
                     self.update_turn_display()
@@ -1760,8 +1965,10 @@ class MonopolyGUI:
         if new_pos < old_pos:
             player.money += 200
             if player.is_human:
-                messagebox.showinfo(
-                    "¡Salida!", f"{player.name} pasó por la Salida y recibió $200")
+                self._show_notice(
+                    "¡Salida!",
+                    f"{player.name} pasó por la Salida y recibió $200",
+                    "success")
             else:
                 self.append_training_log(
                     f"{player.name}: PASA POR SALIDA +$200")
@@ -1770,8 +1977,10 @@ class MonopolyGUI:
         if player.position == 30:
             self.game.send_to_jail(player)
             if player.is_human:
-                messagebox.showwarning(
-                    "¡A la Cárcel!", f"{player.name} fue enviado a la cárcel")
+                self._show_notice(
+                    "¡A la Cárcel!",
+                    f"{player.name} fue enviado a la cárcel",
+                    "warning")
             self.update_players_display()
             self.draw_players_on_board()
             self.update_turn_display()
@@ -1814,8 +2023,10 @@ class MonopolyGUI:
         if position == 30:
             self.game.send_to_jail(player)
             if player.is_human:
-                messagebox.showwarning(
-                    "¡A la Cárcel!", f"{player.name} fue enviado a la cárcel")
+                self._show_notice(
+                    "¡A la Cárcel!",
+                    f"{player.name} fue enviado a la cárcel",
+                    "warning")
             return
 
         # Verificar si es una propiedad
@@ -1969,7 +2180,8 @@ class MonopolyGUI:
 
             dialog = ctk.CTkToplevel(self.root)
             dialog.title("Pago de alquiler")
-            dialog.geometry(DIALOG_RENT_SIZE)
+            base_w, base_h = (int(part) for part in DIALOG_RENT_SIZE.split("x"))
+            self._center_dialog(dialog, base_w, base_h)
             dialog.configure(fg_color=FELT_DEEP)
             dialog.transient(self.root)
             dialog.grab_set()
@@ -2075,11 +2287,11 @@ class MonopolyGUI:
                 payout = 0
                 if not paid:
                     payout = max(0, player.money)
-                    messagebox.showerror(
+                    self._show_notice(
                         "Bancarrota",
                         f"{player.name} no puede pagar el alquiler de "
-                        f"{format_money(rent)}.\n¡Ha caído en bancarrota!"
-                    )
+                        f"{format_money(rent)}.\n¡Ha caído en bancarrota!",
+                        "error")
                     self.game.bankrupt_player(player, property_obj.owner)
                 self.update_players_display()
                 self.draw_players_on_board()
@@ -2106,6 +2318,128 @@ class MonopolyGUI:
 
             dialog.wait_window()
 
+    def _show_tax_dialog(self, player, tax_amount, concept):
+        """Tarjeta de impuestos con el estilo de la mesa de tratos.
+
+        El importe se descuenta al confirmar, no antes de abrir el diálogo.
+        """
+        from .ui_theme import DIALOG_TAX_SIZE
+
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title(f"{concept} — {player.name}")
+        dialog.geometry(DIALOG_TAX_SIZE)
+        dialog.configure(fg_color=FELT_DEEP)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+
+        # Centrar dentro del área visible: con escalado de Windows el
+        # tamaño real puede superar el de la pantalla y tapar el botón.
+        base_w, base_h = (int(part) for part in DIALOG_TAX_SIZE.split("x"))
+        self._center_dialog(dialog, base_w, base_h)
+
+        ctk.CTkLabel(
+            dialog, text="HAS CAÍDO EN UNA CASILLA DE IMPUESTOS",
+            font=ctk.CTkFont(family=FONT_UI, size=9, weight="bold"),
+            text_color=GOLD_LIGHT,
+        ).pack(pady=(14, 2))
+
+        if player.is_human:
+            player_label = f"{player.name} · jugador"
+        elif getattr(player, "is_rl_agent", False):
+            player_label = f"{player.name} · agente RL"
+        else:
+            player_label = f"{player.name} · agente"
+        ctk.CTkLabel(
+            dialog, text=player_label,
+            font=ctk.CTkFont(family=FONT_UI, size=10),
+            text_color=TEXT_DIM,
+        ).pack(pady=(0, 8))
+
+        card = ctk.CTkFrame(
+            dialog, fg_color=PAPER, corner_radius=8,
+            border_width=2, border_color=GOLD_DARK)
+        card.pack(fill="both", expand=True, padx=42, pady=(0, 12))
+
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=16, pady=12)
+
+        ctk.CTkLabel(
+            inner, text=concept.upper(),
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=20, weight="bold"),
+            text_color=INK, wraplength=430, justify="left",
+        ).pack(anchor="w")
+        ctk.CTkFrame(inner, fg_color="#A61B29", height=3, width=90).pack(
+            anchor="w", pady=(4, 4))
+        ctk.CTkLabel(
+            inner, text=format_money(tax_amount),
+            font=ctk.CTkFont(family=FONT_DISPLAY, size=38, weight="bold"),
+            text_color="#A61B29",
+        ).pack(anchor="w")
+
+        def detail(label, value, color=INK):
+            row = ctk.CTkFrame(inner, fg_color="transparent")
+            row.pack(fill="x", pady=1)
+            ctk.CTkLabel(
+                row, text=label,
+                font=ctk.CTkFont(family=FONT_UI, size=10),
+                text_color=INK_SOFT,
+            ).pack(side="left")
+            ctk.CTkLabel(
+                row, text=value,
+                font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
+                text_color=color,
+            ).pack(side="right")
+
+        ctk.CTkFrame(inner, height=1, fg_color=CREAM_DARK).pack(
+            fill="x", pady=(4, 4))
+        remaining = player.money - tax_amount
+        detail("Jugador", player.name)
+        detail("Efectivo actual", format_money(player.money))
+        detail("Quedarían", format_money(remaining),
+               "#1F6B45" if remaining >= 0 else "#A61B29")
+
+        if remaining < 0:
+            ctk.CTkLabel(
+                inner, text="Sin efectivo suficiente: bancarrota",
+                font=ctk.CTkFont(family=FONT_UI, size=10, weight="bold"),
+                text_color="#A61B29",
+            ).pack(anchor="w", pady=(4, 0))
+
+        def on_pay():
+            dialog.destroy()
+            player.money -= tax_amount
+            if player.money < 0:
+                self.game.bankrupt_player(player, None)
+
+        ctk.CTkButton(
+            inner, text="Pagar impuestos", command=on_pay,
+            fg_color=BTN_GREEN if remaining >= 0 else BTN_RED,
+            hover_color=(BTN_GREEN_HOVER if remaining >= 0
+                         else BTN_RED_HOVER),
+            font=ctk.CTkFont(family=FONT_UI, size=13, weight="bold"),
+            width=220, height=42, corner_radius=6,
+        ).pack(side="bottom", fill="x", pady=(8, 0))
+
+        money_frame = ctk.CTkFrame(inner, fg_color="transparent")
+        money_frame.pack(fill="both", expand=True, pady=(4, 0))
+        stack = tk.Canvas(
+            money_frame, width=170, height=64, bg=PAPER,
+            highlightthickness=0, bd=0)
+        draw_money_stack(
+            stack, tax_amount, width=170, height=64, background=PAPER)
+        stack.pack(expand=True)
+        ctk.CTkLabel(
+            money_frame, text="Pago al banco",
+            font=ctk.CTkFont(family=FONT_UI, size=9),
+            text_color=INK_SOFT,
+        ).pack(pady=(2, 0))
+
+        # Cerrar la ventana equivale a pagar: no se puede evitar el impuesto.
+        dialog.protocol("WM_DELETE_WINDOW", on_pay)
+        dialog.bind("<Escape>", lambda _event: on_pay())
+        dialog.wait_window()
+
     def process_special_square(self, player: Player, position: int):
         if position in BOARD_PROPERTIES:
             square_data = BOARD_PROPERTIES[position]
@@ -2113,12 +2447,14 @@ class MonopolyGUI:
 
             if square_type == "tax":
                 tax_amount = square_data["amount"]
-                player.money -= tax_amount
-                if player.money < 0:
-                    self.game.bankrupt_player(player, None)
                 if player.is_human:
-                    messagebox.showinfo("Impuesto",
-                                        f"{player.name} paga ${tax_amount} de impuestos")
+                    self._show_tax_dialog(
+                        player, tax_amount,
+                        square_data.get("name", "Impuesto"))
+                else:
+                    player.money -= tax_amount
+                    if player.money < 0:
+                        self.game.bankrupt_player(player, None)
                 self.update_players_display()
                 self.draw_players_on_board()
                 self.check_victory()
@@ -2169,10 +2505,11 @@ class MonopolyGUI:
     def _show_card_dialog(self, player, card_type, card, message):
         dialog = ctk.CTkToplevel(self.root)
         dialog.title(f"{card_type.title()} — {player.name}")
-        dialog.geometry("560x480")
+        self._center_dialog(dialog, 560, 480)
         dialog.configure(fg_color=FELT_DEEP)
         dialog.transient(self.root)
         dialog.grab_set()
+        dialog.resizable(False, False)
 
         color = "#B5651D" if card_type == "SUERTE" else "#2C5F9E"
         ctk.CTkLabel(
@@ -2432,7 +2769,7 @@ class MonopolyGUI:
         success, msg = self.game.try_leave_jail(player, dice1, dice2)
 
         if player.bankrupt:
-            messagebox.showwarning("Bancarrota", msg)
+            self._show_notice("Bancarrota", msg, "warning")
             self.update_players_display()
             self.draw_players_on_board()
             self.update_turn_display()
@@ -2442,7 +2779,7 @@ class MonopolyGUI:
             return
 
         if not success:
-            messagebox.showwarning("Aún en la cárcel", msg)
+            self._show_notice("Aún en la cárcel", msg, "warning")
             self.update_players_display()
             self.draw_players_on_board()
             self.update_turn_display()
@@ -2450,7 +2787,7 @@ class MonopolyGUI:
             self.end_turn_button.configure(state="normal")
             return
 
-        messagebox.showinfo("¡Libre!", msg)
+        self._show_notice("¡Libre!", msg, "success")
         old_position = player.position
         new_position = (old_position + dice1 + dice2) % 40
         player.position = new_position
@@ -2473,9 +2810,11 @@ class MonopolyGUI:
                      if self.game.can_build_house(current_player, p)]
 
         if not buildable:
-            messagebox.showinfo("Construir",
-                                "No tienes propiedades donde puedas construir.\n\n" +
-                                "Necesitas poseer todos los terrenos de un grupo de color.")
+            self._show_notice(
+                "Construir",
+                "No tienes propiedades donde puedas construir.\n\n"
+                "Necesitas poseer todos los terrenos de un grupo de color.",
+                "info")
             return
 
         dialog = ctk.CTkToplevel(self.root)
@@ -2537,14 +2876,16 @@ class MonopolyGUI:
 
         if self.game.build_house(current_player, property_obj):
             house_text = "HOTEL" if property_obj.houses == 5 else f"casa #{property_obj.houses}"
-            messagebox.showinfo("¡Construcción exitosa!",
-                                f"Construiste una {house_text} en {property_obj.name}")
+            self._show_notice(
+                "¡Construcción exitosa!",
+                f"Construiste una {house_text} en {property_obj.name}",
+                "success")
             self.update_players_display()
             self.draw_players_on_board()
             self._draw_owner_indicators()
             dialog.destroy()
         else:
-            messagebox.showerror("Error", "No se pudo construir")
+            self._show_notice("Error", "No se pudo construir", "error")
 
     def sell_house_dialog(self):
         """Diálogo para vender casas/hoteles."""
@@ -2558,9 +2899,10 @@ class MonopolyGUI:
                     if self.game.can_sell_house(current_player, p)]
 
         if not sellable:
-            messagebox.showinfo(
+            self._show_notice(
                 "Vender casas",
-                "No tienes casas u hoteles que puedas vender.")
+                "No tienes casas u hoteles que puedas vender.",
+                "info")
             return
 
         dialog = ctk.CTkToplevel(self.root)
@@ -2620,17 +2962,18 @@ class MonopolyGUI:
         """Vende una casa/hotel y actualiza el tablero."""
         current_player = self.game.players[self.game.current_player_index]
         if self.game.sell_house(current_player, property_obj):
-            messagebox.showinfo(
+            self._show_notice(
                 "Venta realizada",
                 f"Vendiste una casa en {property_obj.name} por "
-                f"${property_obj.house_cost // 2}")
+                f"${property_obj.house_cost // 2}",
+                "success")
             self.update_players_display()
             self.draw_players_on_board()
             self._draw_owner_indicators()
             dialog.destroy()
             self.sell_house_dialog()
         else:
-            messagebox.showerror("Error", "No se pudo vender la casa")
+            self._show_notice("Error", "No se pudo vender la casa", "error")
 
     def mortgage_dialog(self):
         """Diálogo para gestionar hipotecas"""
@@ -2644,7 +2987,7 @@ class MonopolyGUI:
         current_player = self.game.players[self.game.current_player_index]
 
         if not current_player.properties:
-            messagebox.showinfo("Hipotecas", "No tienes propiedades")
+            self._show_notice("Hipotecas", "No tienes propiedades", "info")
             return
 
         dialog = ctk.CTkToplevel(self.root)
@@ -2723,16 +3066,18 @@ class MonopolyGUI:
         current_player = self.game.players[self.game.current_player_index]
 
         if self.game.mortgage_property(current_player, property_obj):
-            messagebox.showinfo("¡Hipoteca exitosa!",
-                                f"Hipotecaste {property_obj.name} y recibiste "
-                                f"${self.game.mortgage_value(property_obj)}")
+            self._show_notice(
+                "¡Hipoteca exitosa!",
+                f"Hipotecaste {property_obj.name} y recibiste "
+                f"${self.game.mortgage_value(property_obj)}",
+                "success")
             self.update_players_display()
             self.draw_players_on_board()
             self._draw_owner_indicators()
             dialog.destroy()
             self.mortgage_dialog()  # Reabrir para mostrar cambios
         else:
-            messagebox.showerror("Error", "No se pudo hipotecar")
+            self._show_notice("Error", "No se pudo hipotecar", "error")
 
     def unmortgage_action(self, property_obj: Property, dialog):
         """Acción de quitar hipoteca"""
@@ -2740,22 +3085,26 @@ class MonopolyGUI:
         cost = self.game.unmortgage_cost(property_obj)
 
         if current_player.money < cost:
-            messagebox.showerror(
+            self._show_notice(
                 "Sin dinero",
                 f"Necesitas ${cost} para quitar la hipoteca "
-                f"(valor + 10% de interés)")
+                f"(valor + 10% de interés)",
+                "warning")
             return
 
         if self.game.unmortgage_property(current_player, property_obj):
-            messagebox.showinfo("¡Hipoteca pagada!",
-                                f"Quitaste la hipoteca de {property_obj.name} por ${cost}")
+            self._show_notice(
+                "¡Hipoteca pagada!",
+                f"Quitaste la hipoteca de {property_obj.name} por ${cost}",
+                "success")
             self.update_players_display()
             self.draw_players_on_board()
             self._draw_owner_indicators()
             dialog.destroy()
             self.mortgage_dialog()  # Reabrir para mostrar cambios
         else:
-            messagebox.showerror("Error", "No se pudo quitar la hipoteca")
+            self._show_notice(
+                "Error", "No se pudo quitar la hipoteca", "error")
 
     def _complete_auction(self, property_obj, winner, winning_bid,
                           notify=True):
@@ -2768,14 +3117,14 @@ class MonopolyGUI:
                 msg = (f"¡{winner.name} ganó la subasta de "
                        f"{property_obj.name} por ${winning_bid}!")
                 if winner.is_human:
-                    messagebox.showinfo("Subasta completada", msg)
+                    self._show_notice("Subasta completada", msg, "success")
                 else:
                     self.append_training_log(msg)
                 return
 
         if notify:
-            messagebox.showinfo("Subasta",
-                                f"Nadie compró {property_obj.name}")
+            self._show_notice(
+                "Subasta", f"Nadie compró {property_obj.name}", "info")
 
     def _start_auction(self, property_obj):
         """Subasta por rondas con cierre temporizado tras la mejor puja."""
@@ -2802,16 +3151,16 @@ class MonopolyGUI:
                                    notify=False)
             return
 
-        wait_seconds = max(1, int(getattr(self, "auction_wait_seconds", 6)))
+        wait_seconds = max(1, int(getattr(self, "auction_wait_seconds", 25)))
         tick_ms = 250
         total_ticks = max(1, int(wait_seconds * 1000 / tick_ms))
 
         dialog = ctk.CTkToplevel(self.root)
         dialog.title("Subasta")
-        dialog.geometry("600x560")
         dialog.configure(fg_color=FELT_DEEP)
         dialog.transient(self.root)
         dialog.grab_set()
+        self._center_dialog(dialog, 620, 560)
 
         ctk.CTkLabel(
             dialog, text="SUBASTA DE PROPIEDAD",
@@ -2862,6 +3211,24 @@ class MonopolyGUI:
         ).pack(anchor="w", padx=16, pady=(10, 0))
 
         bid_vars = {}
+        bid_entries = {}
+
+        def set_bid(var, player, value):
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                value = 0
+            var.set(max(0, min(value, int(player.money))))
+
+        def next_multiple(var, player, step):
+            try:
+                current = int(var.get())
+            except (tk.TclError, ValueError):
+                current = 0
+            base = max(current, winning_bid)
+            set_bid(var, player, ((base // step) + 1) * step)
+            reset_countdown()
+
         for p in human_players:
             pf = ctk.CTkFrame(frame, fg_color=PAPER, corner_radius=6,
                               border_width=1, border_color=CREAM_DARK)
@@ -2879,26 +3246,49 @@ class MonopolyGUI:
                 font=ctk.CTkFont(family=FONT_UI, size=9),
                 text_color=INK_SOFT, height=13,
             ).pack(anchor="w")
-            var = tk.IntVar(value=0)
-            bid_vars[p.name] = var
-            ctk.CTkEntry(
-                pf, textvariable=var, width=110, height=30,
-                font=ctk.CTkFont(family=FONT_UI, size=12),
-                fg_color=PAPER, text_color=INK,
-                border_color=GOLD_DARK,
-            ).pack(side="right", padx=(0, 10), pady=10)
+
+            right = ctk.CTkFrame(pf, fg_color="transparent")
+            right.pack(side="right", padx=10, pady=8)
+            money_row = ctk.CTkFrame(right, fg_color="transparent")
+            money_row.pack(anchor="e")
             ctk.CTkLabel(
-                pf, text="$",
+                money_row, text="$",
                 font=ctk.CTkFont(family=FONT_DISPLAY, size=16,
                                  weight="bold"),
                 text_color=INK_SOFT,
-            ).pack(side="right", padx=(0, 4))
+            ).pack(side="left", padx=(0, 4))
+            var = tk.IntVar(value=0)
+            bid_vars[p.name] = var
+            entry = ctk.CTkEntry(
+                money_row, textvariable=var, width=110, height=30,
+                font=ctk.CTkFont(family=FONT_UI, size=12),
+                fg_color=PAPER, text_color=INK,
+                border_color=GOLD_DARK,
+            )
+            entry.pack(side="left")
+            bid_entries[p.name] = entry
+            entry.bind("<KeyRelease>", lambda _event: reset_countdown())
+            entry.bind("<FocusIn>", lambda _event: reset_countdown())
+
+            quick = ctk.CTkFrame(right, fg_color="transparent")
+            quick.pack(anchor="e", pady=(4, 0))
+            for text, step in (("Siguiente 10", 10),
+                               ("Siguiente 100", 100)):
+                ctk.CTkButton(
+                    quick, text=text, width=88, height=24,
+                    fg_color=CREAM_DARK, hover_color=GOLD,
+                    text_color=INK, corner_radius=5,
+                    font=ctk.CTkFont(family=FONT_UI, size=8,
+                                     weight="bold"),
+                    command=lambda step=step, var=var, player=p:
+                    next_multiple(var, player, step),
+                ).pack(side="left", padx=(0, 4))
 
         ctk.CTkLabel(
-            frame, text="La puja más alta gana la propiedad. Los agentes "
-                        "pueden responder a tu oferta.",
+            frame, text="La puja más alta gana la propiedad. El tiempo se "
+                        "reinicia al escribir; usa los botones para redondear.",
             font=ctk.CTkFont(family=FONT_UI, size=9),
-            text_color=INK_SOFT, wraplength=500, justify="left",
+            text_color=INK_SOFT, wraplength=520, justify="left",
         ).pack(anchor="w", padx=16, pady=(2, 6))
         ctk.CTkLabel(
             frame, textvariable=hint_var,
@@ -3076,7 +3466,9 @@ class MonopolyGUI:
 
         if not active_players:
             if not self._training_active:
-                messagebox.showinfo("Fin del juego", "Todos los jugadores quebraron.")
+                self._show_notice(
+                    "Fin del juego", "Todos los jugadores quebraron.",
+                    "warning")
             return
 
         winner = active_players[0]
@@ -3086,7 +3478,7 @@ class MonopolyGUI:
                    f"Propiedades: {len(winner.properties)}\n"
                    f"Valor total: ${total_value}")
         if not self._training_active:
-            messagebox.showinfo("¡VICTORIA!", message)
+            self._show_notice("¡VICTORIA!", message, "success")
         else:
             self.append_training_log(f"GANADOR: {winner.name} (${total_value})")
 
@@ -3275,9 +3667,10 @@ class MonopolyGUI:
             self.settings.set("animation_speed", self.animation_speed)
             self.settings.set("model_dir", self.model_dir)
             self.settings.save()
-            messagebox.showinfo(
+            self._show_notice(
                 "Configuración guardada",
-                "Los ajustes se guardaron correctamente.")
+                "Los ajustes se guardaron correctamente.",
+                "success", parent=dialog)
             dialog.destroy()
 
         def on_reset():
@@ -3334,8 +3727,10 @@ class MonopolyGUI:
     def trade_dialog(self):
         """Mesa de tratos con selección de propiedades por clic en el tablero."""
         if not self.game.game_started or len(self.game.players) < 2:
-            messagebox.showwarning(
-                "Advertencia", "Se necesitan al menos 2 jugadores para intercambiar")
+            self._show_notice(
+                "Advertencia",
+                "Se necesitan al menos 2 jugadores para intercambiar",
+                "warning")
             return
 
         active_session = getattr(self, "trade_session", None)
@@ -3653,12 +4048,14 @@ class MonopolyGUI:
             player2 = session["player2"]
 
             if player1 is None or player2 is None:
-                messagebox.showwarning(
-                    "Advertencia", "Selecciona ambos jugadores")
+                self._show_notice(
+                    "Advertencia", "Selecciona ambos jugadores",
+                    "warning", parent=dialog)
                 return
             if player1 is player2:
-                messagebox.showwarning(
-                    "Advertencia", "Selecciona dos jugadores distintos")
+                self._show_notice(
+                    "Advertencia", "Selecciona dos jugadores distintos",
+                    "warning", parent=dialog)
                 return
 
             # Propiedades seleccionadas desde la lista o desde el tablero.
@@ -3675,8 +4072,9 @@ class MonopolyGUI:
                 money1 = money1_var.get()
                 money2 = money2_var.get()
             except tk.TclError:
-                messagebox.showerror(
-                    "Error", "El dinero debe ser un número entero")
+                self._show_notice(
+                    "Error", "El dinero debe ser un número entero",
+                    "error", parent=dialog)
                 return
 
             try:
@@ -3684,7 +4082,8 @@ class MonopolyGUI:
                     self.game, player1, player2,
                     props1, props2, money1, money2)
             except TradeError as exc:
-                messagebox.showerror("Error", str(exc))
+                self._show_notice(
+                    "Error", str(exc), "error", parent=dialog)
                 return
 
             # Actualizar visualización
@@ -3693,10 +4092,10 @@ class MonopolyGUI:
             self.draw_board()
             self.draw_players_on_board()
 
-            messagebox.showinfo(
+            self._show_notice(
                 "Intercambio exitoso",
-                f"Intercambio completado entre {player1.name} y {player2.name}"
-            )
+                f"Intercambio completado entre {player1.name} y {player2.name}",
+                "success", parent=dialog)
             if money1 > 0:
                 self.animate_money_transfer(player1, player2, money1)
             if money2 > 0:
@@ -3737,11 +4136,12 @@ class MonopolyGUI:
     def launch_training_visualizer(self):
         """Lanza entrenamiento directo en el tablero principal"""
         if not TRAINING_AVAILABLE:
-            messagebox.showerror(
+            self._show_notice(
                 "Error",
                 "El visualizador de entrenamiento no está disponible.\n"
-                "Asegúrate de que todos los módulos necesarios estén instalados."
-            )
+                "Asegúrate de que todos los módulos necesarios estén "
+                "instalados.",
+                "error")
             return
 
         try:
@@ -3770,10 +4170,10 @@ class MonopolyGUI:
                     self._add_training_stop_button(trainer)
                     self._add_training_progress_button(trainer)
         except Exception as e:
-            messagebox.showerror(
+            self._show_notice(
                 "Error",
-                f"No se pudo iniciar el entrenamiento:\n{str(e)}"
-            )
+                f"No se pudo iniciar el entrenamiento:\n{str(e)}",
+                "error")
 
     def _ask_episodes_dialog(self, trainer):
         BG_DARK = "#072A20"
