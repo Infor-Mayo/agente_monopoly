@@ -62,6 +62,7 @@ from .ui_theme import (
     TEXT_DIM,
     WOOD_DARK,
     WOOD_LIGHT,
+    bill_colors,
     format_money,
     player_hex,
 )
@@ -125,6 +126,7 @@ class MonopolyGUI:
         self._agent_extra_roll = False
         self._player_widgets = []
         self.trade_session = None
+        self._money_anim_counter = 0
         self.setup_ui()
 
     # ------------------------------------------------------------------
@@ -1694,13 +1696,19 @@ class MonopolyGUI:
             return
 
         if not player.is_human:
+            paid = 0
             if player.money >= rent:
-                self.game.pay_rent(player, property_obj, dice_roll,
-                                   multiplier=multiplier)
+                if self.game.pay_rent(player, property_obj, dice_roll,
+                                      multiplier=multiplier):
+                    paid = rent
             else:
+                paid = max(0, player.money)
                 self.game.bankrupt_player(player, property_obj.owner)
             self.update_players_display()
             self.draw_players_on_board()
+            if paid > 0:
+                self.animate_money_transfer(
+                    player, property_obj.owner, paid)
             self.check_victory()
             return
 
@@ -1810,8 +1818,11 @@ class MonopolyGUI:
                 dialog.destroy()
 
                 # Realizar el pago una sola vez con las reglas del motor.
-                if not self.game.pay_rent(player, property_obj, dice_roll,
-                                          multiplier=multiplier):
+                paid = self.game.pay_rent(
+                    player, property_obj, dice_roll, multiplier=multiplier)
+                payout = 0
+                if not paid:
+                    payout = max(0, player.money)
                     messagebox.showerror(
                         "Bancarrota",
                         f"{player.name} no puede pagar el alquiler de "
@@ -1820,6 +1831,10 @@ class MonopolyGUI:
                     self.game.bankrupt_player(player, property_obj.owner)
                 self.update_players_display()
                 self.draw_players_on_board()
+                amount_paid = rent if paid else payout
+                if amount_paid > 0:
+                    self.animate_money_transfer(
+                        player, property_obj.owner, amount_paid)
                 self.check_victory()
 
             ctk.CTkButton(
@@ -1861,6 +1876,7 @@ class MonopolyGUI:
                 old_pos = player.position
                 message = self.game.process_card_action(player, card)
                 self._show_card_dialog(player, "SUERTE", card, message)
+                self._animate_card_money(player, card)
                 if player.bankrupt:
                     self.game.bankrupt_player(player, None)
                     self.update_players_display()
@@ -1883,6 +1899,7 @@ class MonopolyGUI:
                 old_pos = player.position
                 message = self.game.process_card_action(player, card)
                 self._show_card_dialog(player, "CAJA DE COMUNIDAD", card, message)
+                self._animate_card_money(player, card)
                 if player.bankrupt:
                     self.game.bankrupt_player(player, None)
                     self.update_players_display()
@@ -1978,6 +1995,30 @@ class MonopolyGUI:
                     player, prop, dice_roll or sum(self.last_dice_roll) or 7,
                     multiplier=multiplier)
 
+    def _animate_card_money(self, player, card):
+        """Anima los pagos o cobros repartidos entre todos los jugadores."""
+        action = card.get("action")
+        if action not in ("pay_all_players", "collect_from_all"):
+            return
+        try:
+            amount = int(card.get("amount", 0))
+        except (TypeError, ValueError):
+            return
+        if amount <= 0:
+            return
+        others = [
+            other for other in self.game.players
+            if other is not player and not other.bankrupt
+        ]
+        if action == "pay_all_players":
+            if player.bankrupt:
+                return
+            for other in others:
+                self.animate_money_transfer(player, other, amount)
+        else:
+            for other in others:
+                self.animate_money_transfer(other, player, amount)
+
     def draw_players_on_board(self):
         self.board_canvas.delete("house")
         for position, prop in self.game.properties.items():
@@ -1989,6 +2030,98 @@ class MonopolyGUI:
     def get_board_position(self, position):
         cx, cy = self.renderer._get_center(position)
         return cx - 7, cy - 7
+
+    def animate_money_transfer(self, payer, receiver, amount,
+                               duration=900, on_done=None):
+        """Lanza billetes del jugador que paga al que cobra."""
+        try:
+            amount = int(amount)
+        except (TypeError, ValueError):
+            return None
+        if (amount <= 0 or payer is None or receiver is None
+                or payer is receiver or not self.renderer.params):
+            return None
+        try:
+            start_x, start_y = self.renderer._get_center(payer.position)
+            end_x, end_y = self.renderer._get_center(receiver.position)
+        except (KeyError, TypeError):
+            return None
+
+        self._money_anim_counter += 1
+        tag = f"money_anim_{self._money_anim_counter}"
+        colors = bill_colors(amount)
+        mid_x = (start_x + end_x) / 2
+        lift = max(26, min(90, 0.16 * abs(end_x - start_x)
+                           + 0.10 * abs(end_y - start_y)))
+        mid_y = (start_y + end_y) / 2 - lift
+
+        spread = ((-10, 7), (8, 10), (-4, -6), (11, -2),
+                  (0, 13), (-12, -4), (5, 2))
+        bills = []
+        for index, (ox, oy) in enumerate(spread):
+            color = colors[index % len(colors)]
+            rect = self.board_canvas.create_rectangle(
+                0, 0, 0, 0, fill=color, outline="#3A2E1E", width=1,
+                tags=(tag, "money_anim"))
+            inner = self.board_canvas.create_rectangle(
+                0, 0, 0, 0, outline="#FFF7E2", width=1,
+                tags=(tag, "money_anim"))
+            bills.append((rect, inner, ox, oy))
+
+        badge = self.board_canvas.create_rectangle(
+            0, 0, 0, 0, fill=CREAM, outline=GOLD_DARK, width=1,
+            tags=(tag, "money_anim"))
+        label = self.board_canvas.create_text(
+            0, 0, text=f"+{format_money(amount)}", fill="#1F6B45",
+            font=(FONT_DISPLAY, 11, "bold"), tags=(tag, "money_anim"))
+        self.board_canvas.tag_raise(tag)
+
+        frames = max(10, int(duration / 30))
+        state = {"frame": 0}
+
+        def ease(value):
+            return value * value * (3 - 2 * value)
+
+        def place(frame):
+            t = ease(min(1.0, frame / frames))
+            inv = 1 - t
+            for rect, inner, ox, oy in bills:
+                bx = (inv * inv * start_x + 2 * inv * t * mid_x
+                      + t * t * end_x + ox)
+                by = (inv * inv * start_y + 2 * inv * t * mid_y
+                      + t * t * end_y + oy)
+                self.board_canvas.coords(
+                    rect, bx - 13, by - 8, bx + 13, by + 8)
+                self.board_canvas.coords(
+                    inner, bx - 10, by - 5, bx + 10, by + 5)
+            lx = (inv * inv * start_x + 2 * inv * t * mid_x
+                  + t * t * end_x)
+            ly = (inv * inv * start_y + 2 * inv * t * mid_y
+                  + t * t * end_y - 28)
+            self.board_canvas.coords(label, lx, ly)
+            bbox = self.board_canvas.bbox(label)
+            if bbox:
+                self.board_canvas.coords(
+                    badge, bbox[0] - 6, bbox[1] - 3,
+                    bbox[2] + 6, bbox[3] + 3)
+            self.board_canvas.tag_raise(tag)
+
+        def step():
+            place(state["frame"])
+            state["frame"] += 1
+            if state["frame"] <= frames:
+                self.root.after(30, step)
+                return
+            # Deja el importe visible un momento sobre el jugador que cobra.
+            self.root.after(650, finish)
+
+        def finish():
+            self.board_canvas.delete(tag)
+            if on_done is not None:
+                on_done()
+
+        step()
+        return tag
 
     def end_turn(self):
         """Termina el turno del jugador actual y avanza al siguiente."""
@@ -3299,6 +3432,10 @@ class MonopolyGUI:
                 "Intercambio exitoso",
                 f"Intercambio completado entre {player1.name} y {player2.name}"
             )
+            if money1 > 0:
+                self.animate_money_transfer(player1, player2, money1)
+            if money2 > 0:
+                self.animate_money_transfer(player2, player1, money2)
             dialog.destroy()
 
         def on_cancel():

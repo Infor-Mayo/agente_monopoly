@@ -378,6 +378,56 @@ def test_agent_card_dialog_shows_card_and_result(gui, monkeypatch):
     assert any("Agente" in text and "agente RL" in text for text in texts)
 
 
+def test_money_transfer_animation_draws_bills_and_amount(gui):
+    from game.engine import Player
+
+    payer = Player(name="Ana", color="red")
+    receiver = Player(name="Beto", color="blue")
+    payer.position = 6
+    receiver.position = 8
+
+    tag = gui.animate_money_transfer(payer, receiver, 120, duration=90)
+    assert tag
+    items = gui.board_canvas.find_withtag(tag)
+    assert items
+    texts = [
+        gui.board_canvas.itemcget(item, "text")
+        for item in items
+        if gui.board_canvas.type(item) == "text"
+    ]
+    assert any("+$120" in text for text in texts)
+
+    deadline = time.time() + 2
+    while gui.board_canvas.find_withtag(tag) and time.time() < deadline:
+        gui.root.update()
+        time.sleep(0.005)
+    assert not gui.board_canvas.find_withtag(tag)
+
+
+def test_agent_rent_payment_animates_collected_amount(gui, monkeypatch):
+    from game.engine import Player
+
+    payer = Player(name="Ana", color="red", is_human=False)
+    owner = Player(name="Beto", color="blue", is_human=False)
+    gui.game.players = [payer, owner]
+    gui.game.current_player_index = 0
+    prop = gui.game.get_property_at_position(1)
+    prop.owner = owner
+    owner.properties.append(prop)
+    rent = gui.game.calculate_rent(prop)
+    assert rent > 0
+
+    calls = []
+
+    def fake_animation(payer_arg, receiver_arg, amount, **kwargs):
+        calls.append((payer_arg, receiver_arg, amount))
+
+    monkeypatch.setattr(gui, "animate_money_transfer", fake_animation)
+    gui.pay_rent_to_owner(payer, prop, dice_roll=7)
+
+    assert calls == [(payer, owner, rent)]
+
+
 def test_trade_dialog_swaps_properties_and_money(gui, monkeypatch):
     import customtkinter as ctk
 

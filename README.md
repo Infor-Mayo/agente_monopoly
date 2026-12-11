@@ -73,6 +73,10 @@ venv\Scripts\python.exe main.py
      y en las del rival para pedirlas (marcador dorado).
 4. Los agentes juegan sus turnos automáticamente, sin diálogos modales.
 
+Cuando un jugador paga a otro (alquiler, dinero en un trato o cartas que
+reparten efectivo), verás billetes volar desde la ficha del pagador hasta la
+del cobrador y el importe cobrado sobre el tablero.
+
 ### Reglas de turno y cárcel
 
 - Si sacas dobles, vuelves a lanzar los dados.
